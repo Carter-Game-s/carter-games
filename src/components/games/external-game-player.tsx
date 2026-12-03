@@ -15,6 +15,10 @@ export function ExternalGamePlayer({
 }) {
   const [attempt, setAttempt] = useState(0);
   const retries = useRef(0);
+  const acknowledged = useRef(false);
+  const deliveryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
   const frame = useRef<HTMLIFrameElement>(null);
   const readyRef = useRef(onReady);
   readyRef.current = onReady;
@@ -25,6 +29,7 @@ export function ExternalGamePlayer({
   >("loading");
   useEffect(() => {
     setStatus("loading");
+    acknowledged.current = false;
     check.current = new AbortController();
     const timer = setTimeout(
       () => setStatus((s) => (s === "loading" ? "slow" : s)),
@@ -32,6 +37,7 @@ export function ExternalGamePlayer({
     );
     return () => {
       clearTimeout(timer);
+      clearTimeout(deliveryTimer.current);
       check.current?.abort();
     };
   }, [attempt, packed]);
@@ -52,7 +58,14 @@ export function ExternalGamePlayer({
         event.origin !== "null"
       )
         return;
+      if (event.data?.type === "orbit-game-ready") {
+        acknowledged.current = true;
+        clearTimeout(deliveryTimer.current);
+        setStatus("loaded");
+        return;
+      }
       if (event.data?.type === "orbit-game-busy") {
+        acknowledged.current = true;
         if (retryTimer) return;
         if (retries.current >= 2) {
           setStatus("error");
@@ -66,7 +79,10 @@ export function ExternalGamePlayer({
         );
         return;
       }
-      if (event.data?.type === "orbit-game-error") setStatus("error");
+      if (event.data?.type === "orbit-game-error") {
+        acknowledged.current = true;
+        setStatus("error");
+      }
       if (event.data?.type !== "orbit-game-storage") return;
       const value: unknown = event.data.values;
       if (!value || typeof value !== "object" || Array.isArray(value)) return;
@@ -137,11 +153,20 @@ export function ExternalGamePlayer({
           referrerPolicy="no-referrer"
           onLoad={() => {
             if (packed) {
-              setStatus((current) =>
-                current === "error" || current === "retrying"
-                  ? current
-                  : "loaded",
-              );
+              // An iframe load also fires for gateway error pages. Only our
+              // runtime acknowledgement confirms a game document was delivered.
+              if (!acknowledged.current) {
+                clearTimeout(deliveryTimer.current);
+                deliveryTimer.current = setTimeout(() => {
+                  if (acknowledged.current) return;
+                  if (retries.current >= 2) {
+                    setStatus("error");
+                    return;
+                  }
+                  retries.current++;
+                  setAttempt((value) => value + 1);
+                }, 2500);
+              }
               return;
             }
             const signal = check.current?.signal;

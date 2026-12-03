@@ -179,7 +179,17 @@ it("accepts a packed game that finishes loading after the slow-load notice", asy
   const { act } = await import("@testing-library/react");
   act(() => vi.advanceTimersByTime(150001));
   expect(screen.getByRole("status")).toHaveTextContent("Still loading");
-  fireEvent.load(screen.getByTitle(game.metadata.title));
+  const frame = screen.getByTitle(game.metadata.title) as HTMLIFrameElement;
+  fireEvent.load(frame);
+  expect(ready).not.toHaveBeenCalled();
+  fireEvent(
+    window,
+    new MessageEvent("message", {
+      origin: "null",
+      source: frame.contentWindow,
+      data: { type: "orbit-game-ready" },
+    }),
+  );
   expect(ready).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("status")).toBeNull();
 });
@@ -234,4 +244,33 @@ it("versions the packed document URL without exposing the manifest in the player
   );
   expect(source.searchParams.get("v")).toBe("a".repeat(64));
   expect(source.hash).toContain("orbit-save=");
+});
+
+it("retries gateway HTML which loaded without delivering a game runtime", async () => {
+  vi.useFakeTimers();
+  const game = allGames.find((g) => g.metadata.slug === "pack-2048")!;
+  if (game.metadata.kind !== "external") throw new Error("fixture");
+  const ready = vi.fn();
+  const { act } = await import("@testing-library/react");
+  render(
+    <ExternalGamePlayer packed metadata={game.metadata} onReady={ready} />,
+  );
+  const first = screen.getByTitle(game.metadata.title);
+  fireEvent.load(first);
+  expect(ready).not.toHaveBeenCalled();
+  act(() => vi.advanceTimersByTime(2501));
+  expect(first.isConnected).toBe(false);
+  const retry = screen.getByTitle(game.metadata.title) as HTMLIFrameElement;
+  fireEvent.load(retry);
+  fireEvent(
+    window,
+    new MessageEvent("message", {
+      origin: "null",
+      source: retry.contentWindow,
+      data: { type: "orbit-game-ready" },
+    }),
+  );
+  act(() => vi.advanceTimersByTime(5000));
+  expect(ready).toHaveBeenCalledTimes(1);
+  expect(retry.isConnected).toBe(true);
 });
