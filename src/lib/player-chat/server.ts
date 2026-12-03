@@ -20,6 +20,13 @@ type Listener = {
   close: () => void;
 };
 const listeners = new Set<Listener>();
+let shuttingDown = false;
+function drainConnections() {
+  shuttingDown = true;
+  for (const listener of [...listeners]) listener.close();
+}
+process.once("SIGTERM", drainConnections);
+process.once("SIGINT", drainConnections);
 const day = 86_400_000;
 const permanent = 8_640_000_000_000_000;
 let database: DatabaseSync | undefined;
@@ -139,6 +146,11 @@ export function history(before = Number.MAX_SAFE_INTEGER, limit = 35) {
 }
 
 export function subscribe(user: User, request: Request) {
+  if (shuttingDown)
+    return new Response("Chat is restarting. Reconnect shortly.", {
+      status: 503,
+      headers: { "Retry-After": "2" },
+    });
   if (
     listeners.size >= 280 ||
     [...listeners].filter((item) => item.user === user.id).length >= 4
