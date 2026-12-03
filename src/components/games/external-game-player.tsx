@@ -1,7 +1,12 @@
 "use client";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import type { ExternalGameMetadata } from "@/games/types";
 import { read, write } from "@/lib/storage";
+function savedGame(slug: string) {
+  return encodeURIComponent(
+    JSON.stringify(read<Record<string, string>>(`game:${slug}:html-save`, {})),
+  );
+}
 export function ExternalGamePlayer({
   metadata,
   packed,
@@ -27,9 +32,16 @@ export function ExternalGamePlayer({
   const [status, setStatus] = useState<
     "loading" | "loaded" | "slow" | "retrying" | "error"
   >("loading");
+  const reload = useCallback(() => {
+    if (packed) setSave(savedGame(metadata.slug));
+    acknowledged.current = false;
+    setAttempt((value) => value + 1);
+  }, [metadata.slug, packed]);
+  useEffect(() => {
+    if (packed) setSave(savedGame(metadata.slug));
+  }, [metadata.slug, packed]);
   useEffect(() => {
     setStatus("loading");
-    acknowledged.current = false;
     check.current = new AbortController();
     const timer = setTimeout(
       () => setStatus((s) => (s === "loading" ? "slow" : s)),
@@ -46,11 +58,6 @@ export function ExternalGamePlayer({
   }, [status]);
   useEffect(() => {
     if (!packed) return;
-    const values = read<Record<string, string>>(
-      `game:${metadata.slug}:html-save`,
-      {},
-    );
-    setSave(encodeURIComponent(JSON.stringify(values)));
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     const message = (event: MessageEvent) => {
       if (
@@ -74,7 +81,7 @@ export function ExternalGamePlayer({
         retries.current++;
         setStatus("retrying");
         retryTimer = setTimeout(
-          () => setAttempt((value) => value + 1),
+          reload,
           2000 * retries.current + Math.random() * 500,
         );
         return;
@@ -102,7 +109,7 @@ export function ExternalGamePlayer({
       clearTimeout(retryTimer);
       window.removeEventListener("message", message);
     };
-  }, [metadata.slug, packed, attempt]);
+  }, [metadata.slug, packed, attempt, reload]);
   return (
     <section aria-label={metadata.title} className="w-full">
       <div className="game-toolbar">
@@ -110,7 +117,7 @@ export function ExternalGamePlayer({
         <button
           onClick={() => {
             retries.current = 0;
-            setAttempt((a) => a + 1);
+            reload();
           }}
         >
           Reload game
@@ -164,7 +171,7 @@ export function ExternalGamePlayer({
                     return;
                   }
                   retries.current++;
-                  setAttempt((value) => value + 1);
+                  reload();
                 }, 2500);
               }
               return;

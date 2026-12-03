@@ -274,3 +274,34 @@ it("retries gateway HTML which loaded without delivering a game runtime", async 
   expect(ready).toHaveBeenCalledTimes(1);
   expect(retry.isConnected).toBe(true);
 });
+
+it("creates a reloaded frame with the latest save before starting its navigation", () => {
+  const game = allGames.find((g) => g.metadata.slug === "pack-2048")!;
+  if (game.metadata.kind !== "external") throw new Error("fixture");
+  render(<ExternalGamePlayer packed metadata={game.metadata} />);
+  const frame = screen.getByTitle(game.metadata.title) as HTMLIFrameElement;
+  fireEvent(
+    window,
+    new MessageEvent("message", {
+      origin: "null",
+      source: frame.contentWindow,
+      data: { type: "orbit-game-storage", values: { level: "latest" } },
+    }),
+  );
+  const sources: string[] = [];
+  const setAttribute = Element.prototype.setAttribute;
+  vi.spyOn(Element.prototype, "setAttribute").mockImplementation(function (
+    this: Element,
+    name,
+    value,
+  ) {
+    if (this.tagName === "IFRAME" && name === "src") sources.push(value);
+    return setAttribute.call(this, name, value);
+  });
+  fireEvent.click(screen.getByText("Reload game"));
+  expect(sources.length).toBeGreaterThan(0);
+  for (const src of sources)
+    expect(decodeURIComponent(src.split("#orbit-save=")[1])).toBe(
+      '{"level":"latest"}',
+    );
+});
