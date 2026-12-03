@@ -23,6 +23,7 @@ export default function Game({
     } | null>("save", null);
     if (
       saved &&
+      Array.isArray(saved.board) &&
       saved.board.length === 16 &&
       saved.board.every((n) => Number.isInteger(n) && n >= 0) &&
       Number.isFinite(saved.score)
