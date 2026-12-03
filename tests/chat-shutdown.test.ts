@@ -50,3 +50,31 @@ it("drains an open player stream on SIGTERM without waiting for its four-minute 
   expect(result, errors).toBe(0);
   expect(output).toContain("drained");
 }, 10000);
+
+it("leaves normal signal termination intact when no chat stream was opened", async () => {
+  const script = `await import(${JSON.stringify(path.resolve("src/lib/player-chat/server.ts"))});console.log("idle");setInterval(()=>{},1000);`;
+  const child = spawn("bun", ["--eval", script], {
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  child.stdout.on("data", (chunk) => {
+    if (String(chunk).includes("idle")) child.kill("SIGTERM");
+  });
+  const result = await new Promise<{
+    code: number | null;
+    signal: NodeJS.Signals | null;
+  }>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      reject(new Error("Import-only process ignored SIGTERM"));
+    }, 5000);
+    child.once("error", (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.once("exit", (code, signal) => {
+      clearTimeout(timer);
+      resolve({ code, signal });
+    });
+  });
+  expect(result.signal === "SIGTERM" || result.code === 143).toBe(true);
+}, 10000);

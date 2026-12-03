@@ -21,12 +21,11 @@ type Listener = {
 };
 const listeners = new Set<Listener>();
 let shuttingDown = false;
+let shutdownHandlersRegistered = false;
 function drainConnections() {
   shuttingDown = true;
   for (const listener of [...listeners]) listener.close();
 }
-process.once("SIGTERM", drainConnections);
-process.once("SIGINT", drainConnections);
 const day = 86_400_000;
 const permanent = 8_640_000_000_000_000;
 let database: DatabaseSync | undefined;
@@ -156,6 +155,11 @@ export function subscribe(user: User, request: Request) {
     [...listeners].filter((item) => item.user === user.id).length >= 4
   )
     return new Response("Chat is at capacity.", { status: 429 });
+  if (!shutdownHandlersRegistered) {
+    shutdownHandlersRegistered = true;
+    process.once("SIGTERM", drainConnections);
+    process.once("SIGINT", drainConnections);
+  }
   const encoder = new TextEncoder();
   let cleanup = () => {};
   const body = new ReadableStream<Uint8Array>({
