@@ -4,6 +4,7 @@ const forwardedHost = process.env.CODESPACE_NAME
   : undefined;
 const config: NextConfig = {
   poweredByHeader: false,
+  images: { maximumDiskCacheSize: 64 * 1024 * 1024 },
   outputFileTracingExcludes: {
     "/*": ["./game-assets/**/*", "./.game-cache/**/*"],
   },
