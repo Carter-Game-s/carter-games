@@ -217,3 +217,21 @@ it("retries a busy packed game twice and leaves a manual reload available", asyn
   busy();
   expect(screen.getByRole("status")).toHaveTextContent("Retrying shortly");
 });
+
+it("versions the packed document URL without exposing the manifest in the player", () => {
+  const game = allGames.find((g) => g.metadata.slug === "pack-2048")!;
+  if (game.metadata.kind !== "external") throw new Error("fixture");
+  render(
+    <ExternalGamePlayer
+      packed
+      runtimeRevision={"a".repeat(64)}
+      metadata={game.metadata}
+    />,
+  );
+  const source = new URL(
+    screen.getByTitle(game.metadata.title).getAttribute("src")!,
+    "https://games.test",
+  );
+  expect(source.searchParams.get("v")).toBe("a".repeat(64));
+  expect(source.hash).toContain("orbit-save=");
+});

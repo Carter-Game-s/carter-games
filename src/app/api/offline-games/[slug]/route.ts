@@ -1,6 +1,4 @@
-import { readFile } from "node:fs/promises";
-import path from "node:path";
-import { createHash } from "node:crypto";
+import { gameRuntime } from "@/lib/offline-games/runtime";
 import { hotGame, rememberGame } from "@/lib/offline-games/hot-cache";
 import { loadGame, packGames } from "@/lib/offline-games/assets";
 export const runtime = "nodejs";
@@ -15,7 +13,6 @@ const headers = {
   "X-Content-Type-Options": "nosniff",
   "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
 };
-let bootstrap: Promise<{ prefix: string; revision: string }> | undefined;
 const inFlight = new Map<string, Promise<Blob>>();
 
 export async function GET(
@@ -26,18 +23,7 @@ export async function GET(
   if (!Object.hasOwn(packGames, slug))
     return new Response("Game not found.", { status: 404, headers });
   try {
-    const { prefix, revision } = await (bootstrap ??= readFile(
-      path.join(process.cwd(), "public/offline-game-runtime.js"),
-      "utf8",
-    )
-      .then((script) => ({
-        prefix: `<script>${script}</script>\n`,
-        revision: createHash("sha256").update(script).digest("hex"),
-      }))
-      .catch((error) => {
-        bootstrap = undefined;
-        throw error;
-      }));
+    const { prefix, revision } = await gameRuntime();
     const key = `html-${packGames[slug].blob}-${revision}`;
     const etag = `"${key}"`;
     const responseHeaders = {

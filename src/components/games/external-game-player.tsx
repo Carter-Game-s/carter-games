@@ -5,10 +5,12 @@ import { read, write } from "@/lib/storage";
 export function ExternalGamePlayer({
   metadata,
   packed,
+  runtimeRevision,
   onReady,
 }: {
   metadata: ExternalGameMetadata;
   packed: boolean;
+  runtimeRevision?: string;
   onReady?: () => void;
 }) {
   const [attempt, setAttempt] = useState(0);
@@ -123,7 +125,7 @@ export function ExternalGamePlayer({
           className="external-frame"
           src={
             packed
-              ? `/api/offline-games/${metadata.slug}?delivery=2${attempt ? `&retry=${attempt}` : ""}#orbit-save=${save}`
+              ? `/api/offline-games/${metadata.slug}?delivery=2${runtimeRevision ? `&v=${runtimeRevision}` : ""}${attempt ? `&retry=${attempt}` : ""}#orbit-save=${save}`
               : `${metadata.sourcePath}index.html`
           }
           title={metadata.title}

@@ -12,9 +12,11 @@ import type { GameRuntime } from "@/games/types";
 export function GamePlayer({
   slug,
   packed,
+  runtimeRevision,
 }: {
   slug: string;
   packed: boolean;
+  runtimeRevision?: string;
 }) {
   const definition = getGameBySlug(slug);
   const stage = useRef<HTMLDivElement>(null);
@@ -126,6 +128,7 @@ export function GamePlayer({
         ) : m.kind === "external" ? (
           <ExternalGamePlayer
             packed={packed}
+            runtimeRevision={runtimeRevision}
             metadata={m}
             onReady={() => {
               beginGame(slug, session);

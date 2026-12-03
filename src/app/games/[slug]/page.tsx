@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { gameRuntime } from "@/lib/offline-games/runtime";
 import manifest from "@/lib/offline-games/manifest.json";
 import { allGames, getGameBySlug } from "@/games/registry";
 import { GamePlayer } from "@/components/games/game-player";
@@ -15,11 +16,14 @@ export default async function GamePage({
 }) {
   const { slug } = await params;
   if (!getGameBySlug(slug)) notFound();
+  const packed = Object.hasOwn(manifest.games, slug);
+  const runtime = packed ? await gameRuntime() : undefined;
   return (
     <GamePlayer
       key={slug}
       slug={slug}
-      packed={Object.hasOwn(manifest.games, slug)}
+      packed={packed}
+      runtimeRevision={runtime?.revision}
     />
   );
 }
