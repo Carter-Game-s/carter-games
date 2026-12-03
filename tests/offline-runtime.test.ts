@@ -68,5 +68,33 @@ it("starts Drive Mad without ads or access to application cookies", async () => 
   expect(document.cookie).toBe("");
   expect(navigator.serviceWorker).toBeUndefined();
   document.cookie = "session=anything";
-  expect(document.cookie).toBe("");
+  expect(document.cookie).toBe("session=anything");
+});
+
+it("isolates cookie reads and writes inside opaque frames with bounded expiry", () => {
+  const document = { write: vi.fn() };
+  Object.defineProperty(document, "cookie", {
+    configurable: true,
+    get() {
+      throw new Error("Opaque sandbox");
+    },
+  });
+  const window = { Blob, addEventListener: vi.fn() };
+  runInNewContext(readFileSync("public/offline-game-runtime.js", "utf8"), {
+    window,
+    document,
+    location: { pathname: "/api/offline-games/fixture", hash: "" },
+    parent: { postMessage: vi.fn() },
+    DOMException,
+    Date,
+  });
+  const jar = document as typeof document & { cookie: string };
+  jar.cookie = "game=one; Path=/";
+  jar.cookie = "level=two; Max-Age=60";
+  expect(jar.cookie).toBe("game=one; level=two");
+  jar.cookie = "game=gone; Max-Age=0";
+  expect(jar.cookie).toBe("level=two");
+  jar.cookie = "large=" + "x".repeat(9000);
+  expect(jar.cookie).toBe("level=two");
+  expect(Object.hasOwn(window, "localStorage")).toBe(true);
 });

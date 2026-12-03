@@ -46,11 +46,58 @@
       get: () => sdk,
       set() {},
     });
-    Object.defineProperty(document, "cookie", {
-      get: () => "",
-      set() {},
-    });
   }
+  // Opaque game frames cannot access browser cookies. Keep their cookie state
+  // inside this frame, separate from the application's authentication cookies.
+  const cookies = new Map();
+  Object.defineProperty(document, "cookie", {
+    configurable: true,
+    get() {
+      const now = Date.now();
+      for (const [name, value] of cookies)
+        if (value.until <= now) cookies.delete(name);
+      return [...cookies]
+        .map(([name, value]) => name + "=" + value.text)
+        .join("; ");
+    },
+    set(input) {
+      const [pair, ...attributes] = String(input).split(";");
+      const separator = pair.indexOf("=");
+      if (separator < 1 || pair.length > 4096) return;
+      const name = pair.slice(0, separator).trim();
+      const text = pair.slice(separator + 1).trim();
+      if (!name || /[\s;,]/.test(name)) return;
+      let until = Infinity;
+      let maxAge;
+      for (const attribute of attributes) {
+        const [key, ...parts] = attribute.trim().split("=");
+        const value = parts.join("=");
+        if (key.toLowerCase() === "max-age" && /^-?\d+$/.test(value))
+          maxAge = Number(value);
+        if (
+          key.toLowerCase() === "expires" &&
+          Number.isFinite(Date.parse(value))
+        )
+          until = Date.parse(value);
+      }
+      if (maxAge !== undefined) until = Date.now() + maxAge * 1000;
+      if (until <= Date.now()) {
+        cookies.delete(name);
+        return;
+      }
+      const bytes = [...cookies].reduce(
+        (size, [key, value]) =>
+          size + (key === name ? 0 : key.length + value.text.length),
+        0,
+      );
+      if (
+        (!cookies.has(name) && cookies.size >= 64) ||
+        bytes + name.length + text.length > 8192
+      )
+        return;
+      cookies.set(name, { text, until });
+    },
+  });
   let initial = seed || {};
   if (!seed && location.hash.startsWith("#orbit-save=")) {
     try {
@@ -173,10 +220,14 @@
     }
   });
   let lastActivity = 0;
-  function activity(){if(Date.now()-lastActivity<1000)return;lastActivity=Date.now();parent.postMessage({type:"orbit-game-active"},"*");}
-  if(typeof document.addEventListener === "function") {
-    document.addEventListener("pointerdown",activity,{passive:true});
-    document.addEventListener("keydown",activity,{passive:true});
+  function activity() {
+    if (Date.now() - lastActivity < 1000) return;
+    lastActivity = Date.now();
+    parent.postMessage({ type: "orbit-game-active" }, "*");
+  }
+  if (typeof document.addEventListener === "function") {
+    document.addEventListener("pointerdown", activity, { passive: true });
+    document.addEventListener("keydown", activity, { passive: true });
   }
   parent.postMessage({ type: "orbit-game-ready" }, "*");
 })();
