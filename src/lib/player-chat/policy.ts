@@ -225,3 +225,39 @@ export function revokeRestriction(actor: string, id: unknown, reason: unknown) {
   }
   broadcastCommunityPolicy();
 }
+
+// One authorization query batch per fan-out, rather than one query pair per connection.
+// This is an event-local decision, never a cache that can survive a moderation change.
+export function blockedCommunityRecipients(
+  users: readonly string[],
+  room: string,
+) {
+  const ids = [...new Set(users)];
+  const blocked = new Set<string>();
+  if (!ids.length) return blocked;
+  const placeholders = ids.map(() => "?").join(",");
+  const now = Date.now();
+  for (const row of db()
+    .prepare(`SELECT id FROM players WHERE ban>? AND id IN (${placeholders})`)
+    .all(now, ...ids))
+    blocked.add(String(row.id));
+  const restrictions = db()
+    .prepare(
+      `SELECT * FROM community_restrictions WHERE kind='ban' AND revoked IS NULL
+    AND (expires IS NULL OR expires>?) AND (target IS NULL OR target IN (${placeholders}))`,
+    )
+    .all(now, ...ids)
+    .map((r) => ({
+      ...r,
+      rooms: JSON.parse(String(r.rooms)),
+    })) as CommunityRestriction[];
+  for (const restriction of applicableRestrictions(
+    { asOf: now, restrictions },
+    room,
+    now,
+  )) {
+    if (restriction.target) blocked.add(restriction.target);
+    else for (const id of ids) blocked.add(id);
+  }
+  return blocked;
+}

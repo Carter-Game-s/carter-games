@@ -45,11 +45,13 @@ async function act(
   return body;
 }
 
-export function GlobalChat() {
+export function GlobalChat({
+  initialOpen = false,
+}: { initialOpen?: boolean } = {}) {
   const [menu, setMenu] = useState(false);
   const [pending, setPending] = useState(0);
   const composer = useRef<HTMLTextAreaElement>(null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initialOpen);
   const [messages, setMessages] = useState<PlayerMessage[]>([]);
   const [online, setOnline] = useState(0);
   const [unread, setUnread] = useState(0);
@@ -94,7 +96,7 @@ export function GlobalChat() {
   const trigger = useRef<HTMLButtonElement>(null);
   const close = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLElement>(null);
-  const showing = useRef(false);
+  const showing = useRef(initialOpen);
   const latest = useRef(0);
   const hiddenThrough = useRef(0);
   const follow = useRef(true);
@@ -328,7 +330,7 @@ export function GlobalChat() {
   }, [open]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !name) return;
     const controller = new AbortController();
     const refresh = async () => {
       try {
@@ -366,7 +368,7 @@ export function GlobalChat() {
     return () => {
       controller.abort();
     };
-  }, [open, activeRoom, roomSync]);
+  }, [open, activeRoom, roomSync, name]);
 
   useEffect(() => {
     const element = list.current;

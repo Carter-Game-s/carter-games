@@ -6,7 +6,7 @@ import {
   RulesDialog,
 } from "@/components/player/agreement";
 import { SiteNotice } from "@/components/player/site-notice";
-import { GlobalChat } from "@/components/player/chat";
+import { ChatLauncher } from "@/components/player/chat-launcher";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -80,7 +80,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             device.
           </span>
         </footer>
-        {accepted && <GlobalChat />}
+        {accepted && <ChatLauncher />}
       </div>
       {accepted === false && (
         <RulesDialog

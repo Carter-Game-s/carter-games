@@ -463,3 +463,16 @@
 .accountPanel label { display: grid; gap: 0.25rem; font-size: 0.85rem; }
 .accountPanel input { width: 100%; min-width: 0; }
 .accountPanel button { justify-self: start; }
+
+.launchError {
+  position: fixed;
+  z-index: 36;
+  right: max(0.9rem, env(safe-area-inset-right));
+  bottom: calc(max(0.9rem, env(safe-area-inset-bottom)) + 58px);
+  width: min(20rem, calc(100vw - 1.8rem));
+  padding: 1rem;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+}

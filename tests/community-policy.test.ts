@@ -169,3 +169,41 @@ it("uses one flood budget across main chat and rooms", () => {
   for (let i = 0; i < 5; i++) send(u, i % 2 ? r.id : "");
   expect(() => send(u, r.id)).toThrow("too quickly");
 });
+
+it("batch broadcast authorization matches the central per-account policy for every scope", async () => {
+  clear();
+  const { blockedCommunityRecipients } =
+    await import("@/lib/player-chat/policy");
+  const a = player(),
+    b = player(),
+    c = player(),
+    room = createRoom(a, "Fanout " + randomUUID().slice(0, 5));
+  issueRestriction("reviewer", {
+    kind: "ban",
+    scope: "main",
+    target: a.id,
+    reason: "Main review",
+    minutes: 15,
+  });
+  issueRestriction("reviewer", {
+    kind: "ban",
+    scope: "rooms",
+    rooms: [room.id],
+    target: b.id,
+    reason: "Room review",
+    minutes: 15,
+  });
+  moderate("ban", c.id, 15);
+  for (const scope of ["", room.id, "unrelated"]) {
+    const denied = blockedCommunityRecipients([a.id, b.id, c.id], scope);
+    for (const user of [a, b, c]) {
+      let allowed = true;
+      try {
+        assertCommunityAction(user, "access", scope);
+      } catch {
+        allowed = false;
+      }
+      expect(denied.has(user.id)).toBe(!allowed);
+    }
+  }
+});

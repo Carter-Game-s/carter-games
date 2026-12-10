@@ -2,6 +2,7 @@ import { communityMessage, enforceMessageBudget } from "./message-policy";
 import { authenticatedPlayer } from "./auth";
 import {
   assertCommunityAction,
+  blockedCommunityRecipients,
   communityState,
   communityOverview,
 } from "./policy";
@@ -259,22 +260,18 @@ export function loginAccount(username: unknown, password: unknown) {
 export const connected = () =>
   new Set([...listeners].map((item) => item.user)).size;
 export function broadcast(event: string, data: unknown) {
-  for (const listener of listeners) {
-    if (
-      event === "message" ||
-      event === "restored" ||
-      event === "room-message"
-    ) {
-      const room =
-        event === "room-message" ? String((data as { room: string }).room) : "";
-      try {
-        assertCommunityAction({ id: listener.user }, "access", room);
-      } catch {
-        continue;
-      }
-    }
-    listener.send(event, data);
-  }
+  const content =
+    event === "message" || event === "restored" || event === "room-message";
+  const room =
+    event === "room-message" ? String((data as { room: string }).room) : "";
+  const blocked = content
+    ? blockedCommunityRecipients(
+        [...listeners].map((listener) => listener.user),
+        room,
+      )
+    : null;
+  for (const listener of listeners)
+    if (!blocked?.has(listener.user)) listener.send(event, data);
 }
 
 export function disconnectPlayer(id: string) {
