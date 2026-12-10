@@ -163,16 +163,17 @@ export function registerAccount(userId: string, username: unknown, password: unk
   if (!user) throw new Error("Guest session expired. Reconnect and try again.");
   if (db().prepare("SELECT 1 FROM player_accounts WHERE user=?").get(userId))
     throw new Error("This session already has an account.");
-  if (db().prepare("SELECT 1 FROM players WHERE name=? COLLATE NOCASE AND id<>?").get(username, userId))
+  const name = username as string;
+  if (db().prepare("SELECT 1 FROM players WHERE name=? COLLATE NOCASE AND id<>?").get(name, userId))
     throw new Error("That username is already in use.");
   const salt = randomBytes(16);
   const passwordHash = scryptSync(password as string, salt, 64);
   db().prepare("INSERT INTO player_accounts(user,username,salt,password_hash) VALUES(?,?,?,?)")
-    .run(userId, username, salt.toString("hex"), passwordHash.toString("hex"));
-  db().prepare("UPDATE players SET name=?,seen=? WHERE id=?").run(username, Date.now(), userId);
+    .run(userId, name, salt.toString("hex"), passwordHash.toString("hex"));
+  db().prepare("UPDATE players SET name=?,seen=? WHERE id=?").run(name, Date.now(), userId);
   for (const listener of listeners)
-    if (listener.user === userId) listener.send("name", username);
-  if (user.name !== username) broadcast("renamed", { from: user.name, to: username });
+    if (listener.user === userId) listener.send("name", name);
+  if (user.name !== name) broadcast("renamed", { from: user.name, to: name });
   return getUser(userId)!;
 }
 
