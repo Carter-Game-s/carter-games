@@ -19,6 +19,7 @@ import styles from "./moderation.module.css";
 type Player = {
   id: string;
   name: string;
+  label?: string | null;
   seen?: number;
   mute: number;
   ban: number;
@@ -30,6 +31,7 @@ type Overview = {
   room: RoomControls;
   site: SiteStatus;
   players: Player[];
+  playerStats: { id: string; messages: number; recentMessages: number; reports: number; roomMessages: number }[];
   messages: {
     id: number;
     user: string;
@@ -114,6 +116,7 @@ export default function ModerationPage() {
   const [pauseMinutes, setPauseMinutes] = useState(15);
   const [announcement, setAnnouncement] = useState("");
   const [privateText, setPrivateText] = useState("");
+  const [labelDraft, setLabelDraft] = useState("");
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
@@ -161,6 +164,7 @@ export default function ModerationPage() {
     setQuery("");
   }
   function selectPlayer(id: string) {
+    setLabelDraft(overview?.players.find((p) => p.id === id)?.label ?? "");
     if (selected !== id) {
       setPrivateText("");
       setDuration("60");
@@ -209,6 +213,7 @@ export default function ModerationPage() {
       ]
     : [];
   const chosen = roster.find((p) => p.id === selected);
+  const chosenStats = overview?.playerStats.find((p) => p.id === selected);
   const restriction = duration === "permanent" ? duration : Number(duration);
   const openReports =
     overview?.totals?.openReports ??
@@ -373,7 +378,7 @@ export default function ModerationPage() {
                 {overview.messages
                   .filter(
                     (m) =>
-                      matches(m.name, m.text) &&
+                      matches(m.name, m.text, m.user) &&
                       (filter === "all" ||
                         (filter === "hidden" && m.hidden) ||
                         (filter === "visible" && !m.hidden) ||
@@ -431,7 +436,7 @@ export default function ModerationPage() {
                 {overview.reports
                   .filter(
                     (r) =>
-                      matches(r.reason, r.text) &&
+                      matches(r.reason, r.text, r.user) &&
                       (filter === "all" || String(r.resolved) === filter),
                   )
                   .map((r) => (
@@ -485,7 +490,7 @@ export default function ModerationPage() {
                   {roster
                     .filter(
                       (p) =>
-                        matches(p.name) &&
+                        matches(p.name, p.label ?? "", p.id) &&
                         (filter === "all" ||
                           p.mute > overview.asOf ||
                           p.ban > overview.asOf),
@@ -497,7 +502,11 @@ export default function ModerationPage() {
                         aria-pressed={chosen?.id === p.id}
                         onClick={() => selectPlayer(p.id)}
                       >
-                        <span>{p.name}</span>
+                        <span>
+                          <strong>{p.label || p.name}</strong>
+                          {p.label && <small className={styles.realName}>@{p.name}</small>}
+                          <small className={styles.playerId}>{p.id}</small>
+                        </span>
                         <small>
                           {p.ban > overview.asOf
                             ? "Banned"
@@ -514,8 +523,8 @@ export default function ModerationPage() {
                 {chosen ? (
                   <div className={styles.list}>
                     <Card
-                      title={chosen.name}
-                      meta={chosen.seen ? time.format(chosen.seen) : undefined}
+                      title={chosen.label || chosen.name}
+                      meta={chosen.seen ? "Last seen " + time.format(chosen.seen) : undefined}
                       actions={
                         <>
                           {chosen.mute > overview.asOf
@@ -550,6 +559,33 @@ export default function ModerationPage() {
                         </>
                       }
                     >
+                      <div className={styles.playerIdentity}>
+                        <span>Current chat name: <strong>{chosen.name}</strong></span>
+                        <code>{chosen.id}</code>
+                      </div>
+                      <form
+                        className={styles.labelForm}
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (labelDraft.trim()) void request("set-label", chosen.id, labelDraft.trim(), "Saved moderator label.");
+                        }}
+                      >
+                        <label>
+                          Your saved player label
+                          <input
+                            value={labelDraft}
+                            maxLength={32}
+                            placeholder="e.g. possible spam alt"
+                            onChange={(e) => setLabelDraft(e.target.value)}
+                          />
+                        </label>
+                        <button disabled={busy || labelDraft.trim().length < 2}>Save label</button>
+                        {chosen.label && (
+                          <button type="button" disabled={busy} onClick={() => { setLabelDraft(""); void request("clear-label", chosen.id, undefined, "Saved label removed."); }}>
+                            Clear label
+                          </button>
+                        )}
+                      </form>
                       <label>
                         Restriction length
                         <select
@@ -563,6 +599,17 @@ export default function ModerationPage() {
                           ))}
                         </select>
                       </label>
+                    </Card>
+                    <Card title="Account activity">
+                      {chosenStats ? (
+                        <div className={styles.statsGrid}>
+                          <div><strong>{chosenStats.messages}</strong><span>Retained global messages</span></div>
+                          <div><strong>{chosenStats.recentMessages}</strong><span>Last 7 days</span></div>
+                          <div><strong>{chosenStats.roomMessages}</strong><span>Public room messages</span></div>
+                          <div><strong>{chosenStats.reports}</strong><span>Reports received</span></div>
+                        </div>
+                      ) : <p className={styles.meta}>No activity data available.</p>}
+                      <p className={styles.meta}>Activity counts are context for review, not proof of an alternate account or a rule violation.</p>
                     </Card>
                     <Card
                       title="Warnings and notes"
