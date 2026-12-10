@@ -458,7 +458,7 @@ export function GlobalChat() {
   }
 
   function replyTo(item: PlayerMessage) {
-    const quote = `> ${item.name}: ${item.text.slice(0, 180)}\\n`;
+    const quote = `> ${item.name}: ${item.text.slice(0, 180)}\n`;
     setDraft((current) => current ? `${quote}${current}` : quote);
     composer.current?.focus();
   }
