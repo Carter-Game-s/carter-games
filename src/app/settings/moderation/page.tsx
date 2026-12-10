@@ -1,4 +1,6 @@
 "use client";
+import { EmergencyControls } from "@/components/player/emergency-controls";
+import type { CommunityState } from "@/lib/player-chat/policy-types";
 import { useState, type FormEvent, type ReactNode } from "react";
 import {
   Activity,
@@ -29,13 +31,21 @@ type Player = {
 };
 type Overview = {
   asOf: number;
+  community?: CommunityState;
+  publicRooms?: { id: string; name: string }[];
   viewerRole?: "admin" | "community_moderator";
   totals?: { openReports: number; restrictedPlayers: number };
   online: number;
   room: RoomControls;
   site: SiteStatus;
   players: Player[];
-  playerStats: { id: string; messages: number; recentMessages: number; reports: number; roomMessages: number }[];
+  playerStats?: {
+    id: string;
+    messages: number;
+    recentMessages: number;
+    reports: number;
+    roomMessages: number;
+  }[];
   messages: {
     id: number;
     user: string;
@@ -129,7 +139,7 @@ export default function ModerationPage() {
   async function request(
     action?: string,
     target?: Value,
-    value?: Value | Record<string, Value>,
+    value?: Value | Record<string, unknown>,
     feedback?: string,
   ) {
     if (busy) return;
@@ -218,7 +228,7 @@ export default function ModerationPage() {
       ]
     : [];
   const chosen = roster.find((p) => p.id === selected);
-  const chosenStats = overview?.playerStats.find((p) => p.id === selected);
+  const chosenStats = overview?.playerStats?.find((p) => p.id === selected);
   const restriction = duration === "permanent" ? duration : Number(duration);
   const openReports =
     overview?.totals?.openReports ??
@@ -287,7 +297,10 @@ export default function ModerationPage() {
           <button type="button" disabled={busy} onClick={() => void request()}>
             Continue as community moderator
           </button>
-          <p className={styles.meta}>Sign in to your saved Global Chat account first. This button uses that account's community moderator role.</p>
+          <p className={styles.meta}>
+            Sign in to your saved Global Chat account first. This button uses
+            that account’s community moderator role.
+          </p>
         </form>
       ) : (
         <>
@@ -319,20 +332,26 @@ export default function ModerationPage() {
             </div>
           </div>
           <nav className={styles.tabs} aria-label="Moderation sections">
-            {tabs.filter(([name]) => overview.viewerRole !== "community_moderator" || !["Site", "Room", "Community"].includes(name)).map(([name, Icon]) => (
-              <button
-                type="button"
-                key={name}
-                aria-pressed={tab === name}
-                onClick={() => choose(name)}
-              >
-                <Icon aria-hidden="true" size={17} />
-                {name}
-                {name === "Reports" && openReports > 0 && (
-                  <span>{openReports}</span>
-                )}
-              </button>
-            ))}
+            {tabs
+              .filter(
+                ([name]) =>
+                  overview.viewerRole !== "community_moderator" ||
+                  !["Site", "Room", "Community"].includes(name),
+              )
+              .map(([name, Icon]) => (
+                <button
+                  type="button"
+                  key={name}
+                  aria-pressed={tab === name}
+                  onClick={() => choose(name)}
+                >
+                  <Icon aria-hidden="true" size={17} />
+                  {name}
+                  {name === "Reports" && openReports > 0 && (
+                    <span>{openReports}</span>
+                  )}
+                </button>
+              ))}
           </nav>
           <section className={styles.section} aria-label={tab}>
             <div className={styles.row}>
@@ -513,7 +532,9 @@ export default function ModerationPage() {
                       >
                         <span>
                           <strong>{p.label || p.name}</strong>
-                          {p.label && <small className={styles.realName}>@{p.name}</small>}
+                          {p.label && (
+                            <small className={styles.realName}>@{p.name}</small>
+                          )}
                           <small className={styles.playerId}>{p.id}</small>
                         </span>
                         <small>
@@ -533,7 +554,11 @@ export default function ModerationPage() {
                   <div className={styles.list}>
                     <Card
                       title={chosen.label || chosen.name}
-                      meta={chosen.seen ? "Last seen " + time.format(chosen.seen) : undefined}
+                      meta={
+                        chosen.seen
+                          ? "Last seen " + time.format(chosen.seen)
+                          : undefined
+                      }
                       actions={
                         <>
                           {chosen.mute > overview.asOf
@@ -569,14 +594,22 @@ export default function ModerationPage() {
                       }
                     >
                       <div className={styles.playerIdentity}>
-                        <span>Current chat name: <strong>{chosen.name}</strong></span>
+                        <span>
+                          Current chat name: <strong>{chosen.name}</strong>
+                        </span>
                         <code>{chosen.id}</code>
                       </div>
                       <form
                         className={styles.labelForm}
                         onSubmit={(e) => {
                           e.preventDefault();
-                          if (labelDraft.trim()) void request("set-label", chosen.id, labelDraft.trim(), "Saved moderator label.");
+                          if (labelDraft.trim())
+                            void request(
+                              "set-label",
+                              chosen.id,
+                              labelDraft.trim(),
+                              "Saved moderator label.",
+                            );
                         }}
                       >
                         <label>
@@ -588,9 +621,23 @@ export default function ModerationPage() {
                             onChange={(e) => setLabelDraft(e.target.value)}
                           />
                         </label>
-                        <button disabled={busy || labelDraft.trim().length < 2}>Save label</button>
+                        <button disabled={busy || labelDraft.trim().length < 2}>
+                          Save label
+                        </button>
                         {chosen.label && (
-                          <button type="button" disabled={busy} onClick={() => { setLabelDraft(""); void request("clear-label", chosen.id, undefined, "Saved label removed."); }}>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => {
+                              setLabelDraft("");
+                              void request(
+                                "clear-label",
+                                chosen.id,
+                                undefined,
+                                "Saved label removed.",
+                              );
+                            }}
+                          >
                             Clear label
                           </button>
                         )}
@@ -612,13 +659,32 @@ export default function ModerationPage() {
                     <Card title="Account activity">
                       {chosenStats ? (
                         <div className={styles.statsGrid}>
-                          <div><strong>{chosenStats.messages}</strong><span>Retained global messages</span></div>
-                          <div><strong>{chosenStats.recentMessages}</strong><span>Last 7 days</span></div>
-                          <div><strong>{chosenStats.roomMessages}</strong><span>Public room messages</span></div>
-                          <div><strong>{chosenStats.reports}</strong><span>Reports received</span></div>
+                          <div>
+                            <strong>{chosenStats.messages}</strong>
+                            <span>Retained global messages</span>
+                          </div>
+                          <div>
+                            <strong>{chosenStats.recentMessages}</strong>
+                            <span>Last 7 days</span>
+                          </div>
+                          <div>
+                            <strong>{chosenStats.roomMessages}</strong>
+                            <span>Public room messages</span>
+                          </div>
+                          <div>
+                            <strong>{chosenStats.reports}</strong>
+                            <span>Reports received</span>
+                          </div>
                         </div>
-                      ) : <p className={styles.meta}>No activity data available.</p>}
-                      <p className={styles.meta}>Activity counts are context for review, not proof of an alternate account or a rule violation.</p>
+                      ) : (
+                        <p className={styles.meta}>
+                          No activity data available.
+                        </p>
+                      )}
+                      <p className={styles.meta}>
+                        Activity counts are context for review, not proof of an
+                        alternate account or a rule violation.
+                      </p>
                     </Card>
                     <Card
                       title="Warnings and notes"
@@ -688,18 +754,36 @@ export default function ModerationPage() {
             )}
             {tab === "Room" && (
               <div className={styles.players}>
+                {overview.viewerRole !== "community_moderator" &&
+                  overview.community && (
+                    <Card title="Emergency controls">
+                      <EmergencyControls
+                        state={overview.community}
+                        rooms={overview.publicRooms ?? []}
+                        busy={busy}
+                        apply={async (action, target, value) => {
+                          await request(
+                            action,
+                            target,
+                            value,
+                            "Community policy updated.",
+                          );
+                        }}
+                      />
+                    </Card>
+                  )}
                 <Card
-                  title="Posting controls"
+                  title="Main chat controls"
                   actions={
                     <>
                       {overview.room.locked
-                        ? button("Resume posting", "unlock")
+                        ? button("Resume main chat", "unlock")
                         : button(
-                            "Pause posting",
+                            "Pause main chat only",
                             "lock",
                             undefined,
                             undefined,
-                            "Pause posting for all players?",
+                            "Pause main chat only? Rooms will remain available.",
                           )}
                     </>
                   }
@@ -899,23 +983,56 @@ export default function ModerationPage() {
                 </div>
               </div>
             )}
-            {tab === "Community" && overview.viewerRole !== "community_moderator" && (
-              <div className={styles.list}>
-                <Card title="Community moderators" meta="Registered accounts only">
-                  <p>Community moderators can review reports, hide messages, mute players, save labels and clear public-room history. They cannot ban players, change site settings, manage other moderators or use owner controls.</p>
-                  {roster.filter((p) => p.username).map((p) => (
-                    <div className={styles.row} key={p.id}>
-                      <div>
-                        <strong>{p.moderatorName || p.username}</strong>
-                        <p className={styles.meta}>@{p.username} · {p.role === "community_moderator" ? "Community moderator" : "Player account"}</p>
-                      </div>
-                      {button(p.role === "community_moderator" ? "Remove moderator" : "Promote", "community-role", p.id, p.role === "community_moderator" ? "player" : "community_moderator", p.role === "community_moderator" ? "Remove this community moderator?" : "Promote this account to community moderator?")}
-                    </div>
-                  ))}
-                  {!roster.some((p) => p.username) && <p className={styles.meta}>No registered accounts have appeared in the recent player list yet.</p>}
-                </Card>
-              </div>
-            )}
+            {tab === "Community" &&
+              overview.viewerRole !== "community_moderator" && (
+                <div className={styles.list}>
+                  <Card
+                    title="Community moderators"
+                    meta="Registered accounts only"
+                  >
+                    <p>
+                      Community moderators can review reports, hide messages,
+                      mute players, save labels and clear public-room history.
+                      They cannot ban players, change site settings, manage
+                      other moderators or use owner controls.
+                    </p>
+                    {roster
+                      .filter((p) => p.username)
+                      .map((p) => (
+                        <div className={styles.row} key={p.id}>
+                          <div>
+                            <strong>{p.moderatorName || p.username}</strong>
+                            <p className={styles.meta}>
+                              @{p.username} ·{" "}
+                              {p.role === "community_moderator"
+                                ? "Community moderator"
+                                : "Player account"}
+                            </p>
+                          </div>
+                          {button(
+                            p.role === "community_moderator"
+                              ? "Remove moderator"
+                              : "Promote",
+                            "community-role",
+                            p.id,
+                            p.role === "community_moderator"
+                              ? "player"
+                              : "community_moderator",
+                            p.role === "community_moderator"
+                              ? "Remove this community moderator?"
+                              : "Promote this account to community moderator?",
+                          )}
+                        </div>
+                      ))}
+                    {!roster.some((p) => p.username) && (
+                      <p className={styles.meta}>
+                        No registered accounts have appeared in the recent
+                        player list yet.
+                      </p>
+                    )}
+                  </Card>
+                </div>
+              )}
             {tab === "Activity" && (
               <>
                 {overview.audit

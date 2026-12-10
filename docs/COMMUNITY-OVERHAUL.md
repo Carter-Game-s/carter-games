@@ -1,0 +1,51 @@
+# Community overhaul — persistent implementation checkpoint
+
+Started 2026-12-10 on master after fast-forward pull to 77989fe. Production initially 80a2254. Root disk 76%, 32 GiB available. Preserve existing source patches, rollback releases and community data.
+
+## Architecture and confirmed issues
+Next.js App Router, React, Bun execution, node:sqlite WAL, single-process SSE and Nginx Proxy Manager. Global chat has SSE; public rooms poll every four seconds. Existing stable player IDs, accounts, usernames, messages, warnings, reports, labels, moderation records and rooms must survive. Existing moderator-key and limited community-moderator authorization must remain.
+
+Confirmed: room send bypasses main locked state; warnings are hidden in rooms; duplicate room sends throw instead of returning success; room user rate queries lack index; room schema creation repeated on reads. Account cookies currently contain stable player IDs; a moderator-visible identifier must never be accepted as an authenticated bearer credential. Prioritize session correction before new permission APIs.
+
+## Implementation checklist
+Status vocabulary: pending, implementing, tested, deployed. No untested feature is complete.
+
+- [ ] Phase 1: centralized policy; platform/main/selected/individual pauses, overlap, expiry, actor/reason/audit; direct API enforcement; live propagation; warning visibility; session isolation.
+- [ ] Phase 2: reproducible performance baseline, frontend/database/realtime optimization, measured comparison.
+- [ ] Phase 3: persistent room membership, visibility, invitations, granular room permissions, ownership, archive, discovery/navigation and live subscriptions.
+- [ ] Phase 4: independent scoped sanctions, warnings/acknowledgment, granular RBAC/hierarchy, dashboard, reports, appeals.
+- [ ] Phase 5: evidence-only relationship review and interactive graph, audited restricted access, cases and append-only collaboration.
+- [ ] Phase 6: replies/mentions/pins, unread state, notifications/blocking, accessible/mobile interfaces.
+- [ ] Phase 7: comprehensive regression/security/performance/browser validation, production release and verified rollback.
+
+## Safety and migration
+Private verified SQLite backup and config copies taken before modifications, under /opt/carter-games-production/backups (not Git). Additive schema changes only; do not reset tables. Rollback uses previous release symlink plus service restart; retain additive tables. Restoring a DB backup requires stopping writes and administrator coordination, as it discards newer messages. Do not restore automatically.
+
+## Benchmarks
+Pending baseline before optimization. Measure real HTTP and SQLite timings and bundle payloads; do not equate synthetic timings with end-user gains. Browser verification must test separate identities and deny unauthorized API requests. Use staging database and loopback service for destructive moderation tests; never pause actual player conversations merely to test.
+
+## Checkpoints
+- 2026-12-10: pulled master, inspected schema/services/frontend. Verified backup integrity. Implementation in progress; no overhaul changes deployed yet.
+
+Baseline captured against unchanged production 80a2254 using fresh Chromium profiles, unthrottled VPS network, one observation per viewport (not statistically representative):
+
+| Viewport | DOMContentLoaded | Room switch | Room-history requests in 8.5 s | JS transferred |
+| --- | ---: | ---: | ---: | ---: |
+| Desktop 1280×900 | 1858 ms | 211 ms | 3 | 231031 B |
+| Chromebook-sized 1366×768 | 421 ms | 126 ms | 3 | 231031 B |
+| Mobile 390×844 | 1086 ms | 124 ms | 3 | 231031 B |
+
+An isolated in-memory SQLite sender-query benchmark (100k synthetic messages, 300 users; median of seven 1000-query batches) measured 240.324 ms without the sender index and 11.496 ms with it (95.2% reduction in this query cost). Reproduce with `bun benchmarks/community-query.ts`. This does not imply a corresponding overall page-load improvement.
+
+First-batch verification checkpoint:
+- Shared persisted policy checks added to sends, room creation and access. Four pause scopes; reason, actor, optional expiry, independent revocation and append-only new-policy audit. Legacy main-only lock kept and clearly labeled.
+- Main and room messages share content and flood policy; room retry IDs are idempotent. Shared legacy account mutes/bans read afresh, avoiding stale callers.
+- One SSE connection survives room switching; public room messages update through it, replacing 4-second polling. Warnings visible in either chat view.
+- Random 256-bit session credentials replace account-ID bearer cookies; stored only as SHA-256 hashes. Logout revokes the token and drains that identity's streams. Session validation also runs at heartbeat. Up to 20 retained tokens per account. Legacy anonymous cookies migrate once; registered accounts must sign in again rather than accept public IDs as credentials.
+- Targeted policy/API/widget and process-restart tests passed. Full suite passed 180 tests; lint, typecheck and production build passed. Additional final scope/privacy regression is being checked before commit.
+- Private loopback production-build staging on 3190 with an isolated SQLite database passed two-browser desktop/mobile messaging and pause API enforcement, immediate banners, revocation, session logout and no horizontal overflow. Observed send-to-visible latencies 263 ms desktop, 435 ms mobile (one sample each). Room switching did not open a second SSE; just one history request over 8.5 seconds, versus three previously. These are functional/small-sample measurements, not universal latency claims.
+- All-chart relationship review, expanded room architecture and most requested moderation/dashboard functions remain pending; do not mark the overall overhaul complete.
+
+Migration details: schema initialization now applies additive tables/indexes in one SQLite IMMEDIATE transaction, rolling back and closing the failed connection on error. Existing tables/IDs/messages are retained. New tables: community_sessions, community_legacy_sessions, community_restrictions, community_audit. New indexes: token user/expiry, active restriction lookup, room-message sender. Main-only access bans do not block unrelated room HTTP history/sends; live broadcasts consult scoped access too. Platform access bans drain the affected live streams immediately. Account IDs are not session secrets.
+
+Final first-batch review: additional API regression confirms a main-only account access ban blocks main history but permits unrelated room history and sending. Global access bans now close active streams, and message broadcasts filter scoped access. Additive migrations are transactional. Latest build, targeted security/persistence tests and shutdown/widget regressions passed. Staging rerun follows the final build before push.

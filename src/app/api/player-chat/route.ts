@@ -1,7 +1,19 @@
+import {
+  assertCommunityAction,
+  issueRestriction,
+  revokeRestriction,
+} from "@/lib/player-chat/policy";
+import {
+  authenticatedPlayer,
+  issueSession,
+  migrateGuest,
+  revokeSession,
+  sessionToken,
+} from "@/lib/player-chat/auth";
 import { allowRequest, sameOrigin } from "@/lib/proxy/security";
 import {
   connected,
-  getUser,
+  disconnectPlayer,
   history,
   isAdmin,
   isCommunityModerator,
@@ -15,20 +27,17 @@ import {
   session,
   subscribe,
 } from "@/lib/player-chat/server";
-import { createRoom, listRooms, postRoomMessage, roomHistory } from "@/lib/player-chat/rooms";
+import {
+  createRoom,
+  listRooms,
+  postRoomMessage,
+  roomHistory,
+} from "@/lib/player-chat/rooms";
 import { agreementVersion } from "@/lib/player-chat/rules";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const cookie = "player-chat-id";
-
-function identity(request: Request) {
-  return (
-    request.headers
-      .get("cookie")
-      ?.match(/(?:^|;\\s*)player-chat-id=([a-f0-9-]{36})(?:;|$)/)?.[1] ?? ""
-  );
-}
 
 function json(
   value: unknown,
@@ -47,10 +56,19 @@ export async function GET(request: Request) {
   const site = request.headers.get("sec-fetch-site");
   if (site && site !== "same-origin")
     return json({ error: "Same-origin access required." }, 403);
-  const user = getUser(identity(request));
+  const user = authenticatedPlayer(request);
   if (!user || user.ban > Date.now())
     return json({ error: "Player access is unavailable." }, 403);
   const params = new URL(request.url).searchParams;
+  try {
+    assertCommunityAction(
+      user,
+      "access",
+      params.get("room") ?? (params.has("before") ? "" : "*"),
+    );
+  } catch (error) {
+    return json({ error: (error as Error).message }, 403);
+  }
   if (params.get("rooms") === "1") return json({ rooms: listRooms() });
   const room = params.get("room");
   if (room !== null) {
@@ -109,32 +127,80 @@ export async function POST(request: Request) {
       return json({ error: "Invalid request." }, 400);
     if (data.op === "admin") {
       const fullAdmin = isAdmin(request);
-      const communityModerator = !fullAdmin && isCommunityModerator(identity(request));
+      const moderator = authenticatedPlayer(request);
+      const communityModerator =
+        !fullAdmin &&
+        !!moderator &&
+        moderator.ban <= Date.now() &&
+        isCommunityModerator(moderator.id);
+      if (communityModerator) assertCommunityAction(moderator!, "access");
       if (!fullAdmin && !communityModerator) {
         if (!allowRequest("player-chat-admin-denied:" + ip, 12))
           return json({ error: "Slow down." }, 429);
         return json({ error: "Moderator authorization required." }, 403);
       }
       const action = typeof data.action === "string" ? data.action : "";
-      const communityActions = ["hide", "resolve", "dismiss", "priority", "set-label", "clear-label", "warn", "note", "mute", "unmute", "clear-room"];
+      const communityActions = [
+        "hide",
+        "resolve",
+        "dismiss",
+        "priority",
+        "set-label",
+        "clear-label",
+        "warn",
+        "note",
+        "mute",
+        "unmute",
+        "clear-room",
+      ];
       if (communityModerator && action && !communityActions.includes(action))
         return json({ error: "That action requires a full moderator." }, 403);
-      if (action) moderate(action, data.target, data.value);
-      return json({ ...review(), viewerRole: communityModerator ? "community_moderator" : "admin" });
-    }
-    if (data.op === "logout")
-      return json({ ok: true }, 200, { "Set-Cookie": `${cookie}=; Path=/api/player-chat; HttpOnly; SameSite=Strict; Max-Age=0${request.headers.get("x-forwarded-proto") === "https" || new URL(request.url).protocol === "https:" ? "; Secure" : ""}` });
-    if (data.op === "login") {
-      if (!allowRequest("player-chat-login:" + ip, 8))
-        return json({ error: "Too many login attempts. Try again shortly." }, 429);
-      const account = loginAccount(data.username, data.password);
-      const secure = request.headers.get("x-forwarded-proto") === "https" || new URL(request.url).protocol === "https:";
-      return json({ name: account.name, registered: true }, 200, {
-        "Set-Cookie": `${cookie}=${account.id}; Path=/api/player-chat; HttpOnly; SameSite=Strict; Max-Age=31536000${secure ? "; Secure" : ""}`,
+      const actor = authenticatedPlayer(request)?.id ?? "key-administrator";
+      if (
+        communityModerator &&
+        ["mute", "unmute", "warn"].includes(action) &&
+        typeof data.target === "string" &&
+        isCommunityModerator(data.target)
+      )
+        return json(
+          {
+            error:
+              "A full administrator must review actions involving moderators.",
+          },
+          403,
+        );
+      if (action === "restriction-issue") issueRestriction(actor, data.value);
+      else if (action === "restriction-revoke")
+        revokeRestriction(actor, data.target, data.value);
+      else if (action) moderate(action, data.target, data.value);
+      return json({
+        ...review(),
+        viewerRole: communityModerator ? "community_moderator" : "admin",
       });
     }
-    const id = identity(request);
-    const user = id ? getUser(id) : undefined;
+    if (data.op === "logout") {
+      const leaving = authenticatedPlayer(request);
+      revokeSession(request);
+      if (leaving) disconnectPlayer(leaving.id);
+      return json({ ok: true }, 200, {
+        "Set-Cookie": `${cookie}=; Path=/api/player-chat; HttpOnly; SameSite=Strict; Max-Age=0${request.headers.get("x-forwarded-proto") === "https" || new URL(request.url).protocol === "https:" ? "; Secure" : ""}`,
+      });
+    }
+    if (data.op === "login") {
+      if (!allowRequest("player-chat-login:" + ip, 8))
+        return json(
+          { error: "Too many login attempts. Try again shortly." },
+          429,
+        );
+      const account = loginAccount(data.username, data.password);
+      const secure =
+        request.headers.get("x-forwarded-proto") === "https" ||
+        new URL(request.url).protocol === "https:";
+      return json({ name: account.name, registered: true }, 200, {
+        "Set-Cookie": `${cookie}=${issueSession(account.id)}; Path=/api/player-chat; HttpOnly; SameSite=Strict; Max-Age=31536000${secure ? "; Secure" : ""}`,
+      });
+    }
+    const user = authenticatedPlayer(request);
     if (user && user.ban > Date.now())
       return json({ error: "You are banned from Global Chat." }, 403);
     if (data.op === "session") {
@@ -145,27 +211,46 @@ export async function POST(request: Request) {
           { error: "Too many sessions. Try again in a minute." },
           429,
         );
-      const active = session(id);
+      const active = session(user?.id ?? migrateGuest(request)?.id ?? "");
+      assertCommunityAction(active, "access", "*");
       const secure =
         request.headers.get("x-forwarded-proto") === "https" ||
         new URL(request.url).protocol === "https:";
-      return json({ name: active.name, registered: Boolean(active.isRegistered) }, 200, {
-        "Set-Cookie": `${cookie}=${active.id}; Path=/api/player-chat; HttpOnly; SameSite=Strict; Max-Age=15552000${secure ? "; Secure" : ""}`,
-      });
+      return json(
+        { name: active.name, registered: Boolean(active.isRegistered) },
+        200,
+        {
+          "Set-Cookie": `${cookie}=${user ? sessionToken(request) : issueSession(active.id)}; Path=/api/player-chat; HttpOnly; SameSite=Strict; Max-Age=15552000${secure ? "; Secure" : ""}`,
+        },
+      );
     }
     if (data.op === "register") {
-      if (!user) return json({ error: "Reconnect to Global Chat before creating an account." }, 403);
+      if (!user)
+        return json(
+          { error: "Reconnect to Global Chat before creating an account." },
+          403,
+        );
       if (!allowRequest("player-chat-register:" + ip, 4))
-        return json({ error: "Too many account creation attempts. Try again later." }, 429);
+        return json(
+          { error: "Too many account creation attempts. Try again later." },
+          429,
+        );
       const account = registerAccount(user.id, data.username, data.password);
       return json({ name: account.name, registered: true });
     }
     if (!user) return json({ error: "Reconnect to Global Chat." }, 403);
+    assertCommunityAction(
+      user,
+      "access",
+      typeof data.room === "string" ? data.room : data.op === "send" ? "" : "*",
+    );
     if (!allowRequest("player-chat:" + user.id, 24))
       return json({ error: "Slow down. Try again in a minute." }, 429);
     if (data.op === "send") post(user, data.text, data.nonce);
-    else if (data.op === "room-create") return json({ room: createRoom(user, data.name) });
-    else if (data.op === "room-send") postRoomMessage(user, data.room, data.text, data.nonce);
+    else if (data.op === "room-create")
+      return json({ room: createRoom(user, data.name) });
+    else if (data.op === "room-send")
+      postRoomMessage(user, data.room, data.text, data.nonce);
     else if (data.op === "name") {
       if (!allowRequest("player-chat-name:" + user.id, 5))
         return json({ error: "Too many name changes." }, 429);

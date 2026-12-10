@@ -16,6 +16,10 @@ import {
   type PlayerMessage,
   type RoomControls,
 } from "@/lib/player-chat/rules";
+import {
+  applicableRestrictions,
+  type CommunityState,
+} from "@/lib/player-chat/policy-types";
 import { RulesDialog } from "./agreement";
 import styles from "./player.module.css";
 
@@ -54,11 +58,19 @@ export function GlobalChat() {
     slow: 0,
     pinned: null,
   });
+  const [policy, setPolicy] = useState<CommunityState>({
+    restrictions: [],
+    asOf: 0,
+  });
+  const [roomSync, setRoomSync] = useState(0);
+  const activeRoomRef = useRef("");
   const [warning, setWarning] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [registered, setRegistered] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
-  const [accountMode, setAccountMode] = useState<"register" | "login">("register");
+  const [accountMode, setAccountMode] = useState<"register" | "login">(
+    "register",
+  );
   const [accountUsername, setAccountUsername] = useState("");
   const [accountPassword, setAccountPassword] = useState("");
   const [accountBusy, setAccountBusy] = useState(false);
@@ -89,11 +101,25 @@ export function GlobalChat() {
   const restore = useRef<{ height: number; top: number } | null>(null);
   const currentRoom = rooms.find((item) => item.id === activeRoom);
 
+  useEffect(() => {
+    activeRoomRef.current = activeRoom;
+  }, [activeRoom]);
+  const restrictions = applicableRestrictions(policy, activeRoom);
+  const paused =
+    restrictions.some(
+      (r) =>
+        ["pause", "mute", "ban"].includes(r.kind) ||
+        (r.kind === "guest" && !registered),
+    ) ||
+    (!activeRoom && room.locked);
+
   async function loadRooms(): Promise<PublicRoom[]> {
     const response = await fetch(endpoint + "?rooms=1", { cache: "no-store" });
     const body = await response.json();
     if (!response.ok) throw new Error(body.error || "Could not load rooms.");
-    const available = body.rooms as PublicRoom[];
+    const available = Array.isArray(body.rooms)
+      ? (body.rooms as PublicRoom[])
+      : [];
     setRooms(available);
     return available;
   }
@@ -118,6 +144,7 @@ export function GlobalChat() {
         stream.addEventListener("snapshot", ({ data }) => {
           const snapshot = JSON.parse(data) as {
             room: RoomControls;
+            policy?: CommunityState;
             warning: string | null;
             name: string;
             messages: PlayerMessage[];
@@ -135,19 +162,27 @@ export function GlobalChat() {
           );
           setName(snapshot.name);
           setRoom(snapshot.room);
+          if (snapshot.policy) setPolicy(snapshot.policy);
+          if (activeRoomRef.current) setRoomSync((n) => n + 1);
           setWarning(snapshot.warning);
           setOnline(snapshot.online);
-          if (!activeRoom) {
+          if (!activeRoomRef.current) {
             setMessages(
-              snapshot.messages.filter((item) => item.id > hiddenThrough.current),
+              snapshot.messages.filter(
+                (item) => item.id > hiddenThrough.current,
+              ),
             );
-            setOlder(snapshot.messages.length >= 35 && hiddenThrough.current === 0);
+            setOlder(
+              snapshot.messages.length >= 35 && hiddenThrough.current === 0,
+            );
           }
         });
         stream.addEventListener("online", ({ data }) =>
           setOnline(JSON.parse(data)),
         );
-        stream.addEventListener("name", ({ data }) => setName(JSON.parse(data)));
+        stream.addEventListener("name", ({ data }) =>
+          setName(JSON.parse(data)),
+        );
         stream.addEventListener("renamed", ({ data }) => {
           const change = JSON.parse(data) as { from: string; to: string };
           if (showing.current) setNote(`${change.from} is now ${change.to}.`);
@@ -156,47 +191,81 @@ export function GlobalChat() {
           const item = JSON.parse(data) as PlayerMessage;
           if (item.id <= latest.current) return;
           latest.current = item.id;
-          if (!activeRoom) setMessages((items) => [...items, item].slice(-220));
+          if (!activeRoomRef.current)
+            setMessages((items) => [...items, item].slice(-220));
           if (!showing.current) setUnread((n) => n + 1);
-          else if (!activeRoom && !follow.current) setPending((n) => n + 1);
+          else if (!activeRoomRef.current && !follow.current)
+            setPending((n) => n + 1);
         });
         stream.addEventListener("site-status", ({ data }) =>
           window.dispatchEvent(
             new CustomEvent("player-site-status", { detail: JSON.parse(data) }),
           ),
         );
-        stream.addEventListener("room", ({ data }) => setRoom(JSON.parse(data)));
-        stream.addEventListener("warning", ({ data }) => setWarning(JSON.parse(data)));
+        stream.addEventListener("room", ({ data }) =>
+          setRoom(JSON.parse(data)),
+        );
+        stream.addEventListener("community-policy", ({ data }) =>
+          setPolicy(JSON.parse(data)),
+        );
+        stream.addEventListener("room-message", ({ data }) => {
+          const update = JSON.parse(data) as {
+            room: string;
+            message: PlayerMessage;
+          };
+          if (update.room !== activeRoomRef.current) return;
+          setMessages((items) =>
+            items.some((item) => item.id === update.message.id)
+              ? items
+              : [...items, update.message].slice(-220),
+          );
+          if (!showing.current) setUnread((n) => n + 1);
+          else if (!follow.current) setPending((n) => n + 1);
+        });
+        stream.addEventListener("warning", ({ data }) =>
+          setWarning(JSON.parse(data)),
+        );
         stream.addEventListener("purged", ({ data }) => {
+          if (activeRoomRef.current) return;
           const removed = new Set<number>(JSON.parse(data));
           setMessages((items) => items.filter((item) => !removed.has(item.id)));
         });
         stream.addEventListener("room-cleared", ({ data }) => {
-          if (activeRoom === data) {
+          if (activeRoomRef.current === JSON.parse(data)) {
             setMessages([]);
             setOlder(false);
             setNote("A moderator cleared this room's message history.");
           }
         });
         stream.addEventListener("room-deleted", ({ data }) => {
-          if (activeRoom === data) {
+          if (activeRoomRef.current === JSON.parse(data)) {
             setActiveRoom("");
             setMessages([]);
             setOlder(true);
-            setNote("A moderator removed this room. You are back in Global Chat.");
-            void loadRooms().catch((error) => setError((error as Error).message));
+            setNote(
+              "A moderator removed this room. You are back in Global Chat.",
+            );
+            void loadRooms().catch((error) =>
+              setError((error as Error).message),
+            );
           }
         });
         stream.addEventListener("restored", ({ data }) => {
+          if (activeRoomRef.current) return;
           const item = JSON.parse(data) as PlayerMessage;
           if (item.id <= hiddenThrough.current) return;
-          setMessages((items) => items.some((m) => m.id === item.id)
-            ? items
-            : [...items, item].sort((a, b) => a.id - b.id).slice(-220));
+          setMessages((items) =>
+            items.some((m) => m.id === item.id)
+              ? items
+              : [...items, item].sort((a, b) => a.id - b.id).slice(-220),
+          );
         });
-        stream.addEventListener("deleted", ({ data }) =>
-          setMessages((items) => items.filter((item) => item.id !== Number(data))),
-        );
+        stream.addEventListener("deleted", ({ data }) => {
+          if (!activeRoomRef.current)
+            setMessages((items) =>
+              items.filter((item) => item.id !== Number(data)),
+            );
+        });
         stream.addEventListener("banned", () => {
           stream?.close();
           setState("Disconnected");
@@ -207,7 +276,8 @@ export function GlobalChat() {
         const text = (error as Error).message;
         setState("Disconnected");
         setError(text);
-        if (!text.includes("banned")) timer = setTimeout(() => setRetry((n) => n + 1), 15000);
+        if (!text.includes("banned"))
+          timer = setTimeout(() => setRetry((n) => n + 1), 15000);
       }
     }
     const offline = () => {
@@ -232,14 +302,20 @@ export function GlobalChat() {
       stream?.close();
       clearTimeout(timer);
     };
-  }, [retry, activeRoom]);
+  }, [retry]);
 
   useEffect(() => {
     if (!open) return;
     const viewport = window.visualViewport;
     const resize = () => {
-      panel.current?.style.setProperty("--chat-viewport", `${viewport?.height ?? window.innerHeight}px`);
-      panel.current?.style.setProperty("--chat-offset", `${Math.max(0, window.innerHeight - (viewport?.height ?? window.innerHeight) - (viewport?.offsetTop ?? 0))}px`);
+      panel.current?.style.setProperty(
+        "--chat-viewport",
+        `${viewport?.height ?? window.innerHeight}px`,
+      );
+      panel.current?.style.setProperty(
+        "--chat-offset",
+        `${Math.max(0, window.innerHeight - (viewport?.height ?? window.innerHeight) - (viewport?.offsetTop ?? 0))}px`,
+      );
     };
     resize();
     viewport?.addEventListener("resize", resize);
@@ -259,31 +335,45 @@ export function GlobalChat() {
         const url = activeRoom
           ? `${endpoint}?room=${encodeURIComponent(activeRoom)}`
           : `${endpoint}?before=${Number.MAX_SAFE_INTEGER}`;
-        const response = await fetch(url, { signal: controller.signal, cache: "no-store" });
+        const response = await fetch(url, {
+          signal: controller.signal,
+          cache: "no-store",
+        });
         const body = await response.json();
-        if (!response.ok) throw new Error(body.error || "Could not refresh chat.");
-        if (!activeRoom) return;
-        setMessages(body.messages as PlayerMessage[]);
+        if (!response.ok)
+          throw new Error(body.error || "Could not refresh chat.");
+        if (controller.signal.aborted || activeRoomRef.current !== activeRoom)
+          return;
+        setMessages((items) =>
+          [
+            ...new Map(
+              [...(body.messages as PlayerMessage[]), ...items].map((item) => [
+                item.id,
+                item,
+              ]),
+            ).values(),
+          ]
+            .sort((a, b) => a.id - b.id)
+            .slice(-220),
+        );
         setOlder((body.messages as PlayerMessage[]).length >= 35);
       } catch (error) {
         if (!controller.signal.aborted) setError((error as Error).message);
       }
     };
     void loadRooms().catch((error) => setError((error as Error).message));
-    if (!activeRoom) return () => controller.abort();
     void refresh();
-    const timer = setInterval(() => void refresh(), 4000);
     return () => {
       controller.abort();
-      clearInterval(timer);
     };
-  }, [open, activeRoom]);
+  }, [open, activeRoom, roomSync]);
 
   useEffect(() => {
     const element = list.current;
     if (!element || !open) return;
     if (restore.current) {
-      element.scrollTop = restore.current.top + element.scrollHeight - restore.current.height;
+      element.scrollTop =
+        restore.current.top + element.scrollHeight - restore.current.height;
       restore.current = null;
     } else if (follow.current) element.scrollTop = element.scrollHeight;
   }, [messages, open]);
@@ -307,7 +397,11 @@ export function GlobalChat() {
     follow.current = true;
     setError("");
     const chosen = rooms.find((item) => item.id === id);
-    setNote(chosen ? `Joined public room “${chosen.name}”.` : "Returned to Global Chat.");
+    setNote(
+      chosen
+        ? `Joined public room “${chosen.name}”.`
+        : "Returned to Global Chat.",
+    );
   }
 
   async function more() {
@@ -320,10 +414,19 @@ export function GlobalChat() {
         : endpoint + "?before=" + item.id;
       const response = await fetch(url);
       if (!response.ok) throw new Error("Could not load older messages.");
-      const { messages: page } = (await response.json()) as { messages: PlayerMessage[] };
+      const { messages: page } = (await response.json()) as {
+        messages: PlayerMessage[];
+      };
       if (!list.current) return;
-      restore.current = { height: list.current.scrollHeight, top: list.current.scrollTop };
-      setMessages((current) => [...page.filter((m) => m.id < (current[0]?.id ?? 0)), ...current].slice(-220));
+      restore.current = {
+        height: list.current.scrollHeight,
+        top: list.current.scrollTop,
+      };
+      setMessages((current) =>
+        [...page.filter((m) => m.id < (current[0]?.id ?? 0)), ...current].slice(
+          -220,
+        ),
+      );
       setOlder(page.length === 35 && messages.length + page.length < 220);
     } catch (error) {
       setError((error as Error).message);
@@ -346,14 +449,17 @@ export function GlobalChat() {
         const value = match?.[2]?.trim() || "";
         switch (command) {
           case "username": {
-            if (!value) throw new Error("Use /username NAME or /username reset.");
+            if (!value)
+              throw new Error("Use /username NAME or /username reset.");
             const updated = await act("name", { name: value });
             setName(updated.name);
             setNote("Your display name is " + updated.name + ".");
             break;
           }
           case "help":
-            setNote("/username NAME · /online · /clear · /rules · /report · /rooms · /create NAME · /join NAME · /room · /roll [sides] · /flip · /me ACTION");
+            setNote(
+              "/username NAME · /online · /clear · /rules · /report · /rooms · /create NAME · /join NAME · /room · /roll [sides] · /flip · /me ACTION",
+            );
             break;
           case "online":
             setNote((await act("online")).online + " connected players.");
@@ -373,7 +479,11 @@ export function GlobalChat() {
             break;
           case "rooms": {
             const available = await loadRooms();
-            setNote(available.length ? `Public rooms: ${available.map((item) => item.name).join(", ")}` : "No public rooms yet. Create one with /create NAME.");
+            setNote(
+              available.length
+                ? `Public rooms: ${available.map((item) => item.name).join(", ")}`
+                : "No public rooms yet. Create one with /create NAME.",
+            );
             break;
           }
           case "create": {
@@ -388,41 +498,68 @@ export function GlobalChat() {
           }
           case "join": {
             if (!value) throw new Error("Use /join ROOM NAME.");
-            const response = await fetch(endpoint + "?rooms=1", { cache: "no-store" });
+            const response = await fetch(endpoint + "?rooms=1", {
+              cache: "no-store",
+            });
             const data = await response.json();
-            if (!response.ok) throw new Error(data.error || "Could not load rooms.");
+            if (!response.ok)
+              throw new Error(data.error || "Could not load rooms.");
             const availableRooms = data.rooms as PublicRoom[];
             setRooms(availableRooms);
-            const chosen = availableRooms.find((item) => item.id.toLowerCase() === value.toLowerCase() || item.name.toLowerCase() === value.toLowerCase());
-            if (!chosen) throw new Error("Room not found. Use /rooms to see public rooms.");
+            const chosen = availableRooms.find(
+              (item) =>
+                item.id.toLowerCase() === value.toLowerCase() ||
+                item.name.toLowerCase() === value.toLowerCase(),
+            );
+            if (!chosen)
+              throw new Error(
+                "Room not found. Use /rooms to see public rooms.",
+              );
             selectRoom(chosen.id);
             break;
           }
           case "room":
-            setNote(activeRoom ? `You are in public room “${currentRoom?.name || activeRoom}”.` : "You are in Global Chat.");
+            setNote(
+              activeRoom
+                ? `You are in public room “${currentRoom?.name || activeRoom}”.`
+                : "You are in Global Chat.",
+            );
             break;
           case "roll": {
             const sides = value ? Number(value) : 6;
-            if (!Number.isSafeInteger(sides) || sides < 2 || sides > 1000) throw new Error("Use /roll or /roll SIDES (2–1000).");
-            const result = crypto.getRandomValues(new Uint32Array(1))[0] % sides + 1;
+            if (!Number.isSafeInteger(sides) || sides < 2 || sides > 1000)
+              throw new Error("Use /roll or /roll SIDES (2–1000).");
+            const result =
+              (crypto.getRandomValues(new Uint32Array(1))[0] % sides) + 1;
             setNote(`${name} rolled ${result} (d${sides}).`);
             break;
           }
           case "flip":
-            setNote(`${name} flipped a coin: ${crypto.getRandomValues(new Uint32Array(1))[0] % 2 ? "heads" : "tails"}.`);
+            setNote(
+              `${name} flipped a coin: ${crypto.getRandomValues(new Uint32Array(1))[0] % 2 ? "heads" : "tails"}.`,
+            );
             break;
           case "me":
             if (!value) throw new Error("Use /me ACTION.");
-            await act(activeRoom ? "room-send" : "send", { text: `* ${name} ${value} *`, nonce: crypto.randomUUID(), ...(activeRoom ? { room: activeRoom } : {}) });
+            await act(activeRoom ? "room-send" : "send", {
+              text: `* ${name} ${value} *`,
+              nonce: crypto.randomUUID(),
+              ...(activeRoom ? { room: activeRoom } : {}),
+            });
             break;
           default:
             throw new Error("Unknown command. Use /help.");
         }
       } else {
-        const sendFields = { text, nonce: crypto.randomUUID(), ...(activeRoom ? { room: activeRoom } : {}) };
+        const sendFields = {
+          text,
+          nonce: crypto.randomUUID(),
+          ...(activeRoom ? { room: activeRoom } : {}),
+        };
         if (activeRoom) await act("room-send", sendFields);
         else {
-          if (pendingSend.current?.text !== text) pendingSend.current = { text, nonce: crypto.randomUUID() };
+          if (pendingSend.current?.text !== text)
+            pendingSend.current = { text, nonce: crypto.randomUUID() };
           await act("send", pendingSend.current);
           pendingSend.current = null;
         }
@@ -466,7 +603,7 @@ export function GlobalChat() {
 
   function replyTo(item: PlayerMessage) {
     const quote = `> ${item.name}: ${item.text.slice(0, 180)}\n`;
-    setDraft((current) => current ? `${quote}${current}` : quote);
+    setDraft((current) => (current ? `${quote}${current}` : quote));
     composer.current?.focus();
   }
 
@@ -477,12 +614,18 @@ export function GlobalChat() {
     setError("");
     try {
       if (accountMode === "register") {
-        const result = await act("register", { username: accountUsername.trim(), password: accountPassword });
+        const result = await act("register", {
+          username: accountUsername.trim(),
+          password: accountPassword,
+        });
         setName(result.name);
         setRegistered(true);
         setNote("Account created. Your username is now saved to this account.");
       } else {
-        await act("login", { username: accountUsername.trim(), password: accountPassword });
+        await act("login", {
+          username: accountUsername.trim(),
+          password: accountPassword,
+        });
         window.location.reload();
         return;
       }
@@ -508,7 +651,8 @@ export function GlobalChat() {
   }
 
   async function submitReport() {
-    if (!selected || !reason.trim()) return setError("Choose a message and enter a reason.");
+    if (!selected || !reason.trim())
+      return setError("Choose a message and enter a reason.");
     try {
       await act("report", { id: selected, reason });
       setReporting(false);
@@ -522,85 +666,464 @@ export function GlobalChat() {
 
   return (
     <>
-      <button ref={trigger} className={styles.launch} aria-label={unread ? `Global Chat, ${unread} unread` : "Global Chat"} aria-expanded={open} aria-controls="global-chat-panel" onClick={() => toggle(!open)}>
+      <button
+        ref={trigger}
+        className={styles.launch}
+        aria-label={unread ? `Global Chat, ${unread} unread` : "Global Chat"}
+        aria-expanded={open}
+        aria-controls="global-chat-panel"
+        onClick={() => toggle(!open)}
+      >
         <MessageCircle aria-hidden="true" size={23} />
         {unread > 0 && <span>{unread > 99 ? "99+" : unread}</span>}
       </button>
       {open && (
-        <section id="global-chat-panel" ref={panel} aria-label="Global Chat" className={styles.chat} onKeyDown={(event) => { if (event.key === "Escape" && !rules) toggle(false); }}>
+        <section
+          id="global-chat-panel"
+          ref={panel}
+          aria-label="Global Chat"
+          className={styles.chat}
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && !rules) toggle(false);
+          }}
+        >
           <header className={styles.chatHeader}>
             <div className={styles.chatIdentity}>
-              <span className={styles.chatMark}><MessageCircle size={18} aria-hidden="true" /></span>
-              <div><h2>{currentRoom ? currentRoom.name : "Global Chat"}</h2><p>{state} · {online} connected {online === 1 ? "player" : "players"}</p></div>
+              <span className={styles.chatMark}>
+                <MessageCircle size={18} aria-hidden="true" />
+              </span>
+              <div>
+                <h2>{currentRoom ? currentRoom.name : "Global Chat"}</h2>
+                <p>
+                  {state} · {online} connected{" "}
+                  {online === 1 ? "player" : "players"}
+                </p>
+              </div>
             </div>
             <div className={styles.chatTools}>
-              <button type="button" aria-label="Chat options" aria-expanded={menu} onClick={() => setMenu(!menu)}><SlidersHorizontal size={17} /></button>
-              <button ref={close} onClick={() => toggle(false)} aria-label="Close Global Chat"><X size={20} /></button>
+              <button
+                type="button"
+                aria-label="Chat options"
+                aria-expanded={menu}
+                onClick={() => setMenu(!menu)}
+              >
+                <SlidersHorizontal size={17} />
+              </button>
+              <button
+                ref={close}
+                onClick={() => toggle(false)}
+                aria-label="Close Global Chat"
+              >
+                <X size={20} />
+              </button>
             </div>
           </header>
-          {menu && <div className={styles.options} aria-label="Chat options">
-            <button onClick={() => { setDraft("/username "); setMenu(false); composer.current?.focus(); }}>Change name</button>
-            <button onClick={() => { setAccountOpen((value) => !value); setMenu(false); }}>Account {registered ? "· saved" : "· guest"}</button>
-            <button onClick={() => { setRules(true); setMenu(false); }}>Player rules</button>
-            <button onClick={() => { setReporting(true); setSelected(null); setMenu(false); }}>Report a message</button>
-          </div>}
-          {accountOpen && <section className={styles.accountPanel} aria-label="Player account">
-            {registered ? <>
-              <strong>Saved account</strong>
-              <p>Signed in as <b>{name}</b>. Your name and chat history stay linked to this account.</p>
-              <button type="button" disabled={accountBusy} onClick={() => void logoutAccount()}>Log out</button>
-            </> : <>
-              <strong>{accountMode === "register" ? "Save this name" : "Log in"}</strong>
-              <p>{accountMode === "register" ? "Create an account to keep your username and chat identity across devices. Guest chat still works without an account." : "Log in to restore your saved username and chat identity."}</p>
-              <form onSubmit={submitAccount}>
-                <label>Username<input autoComplete="username" minLength={3} maxLength={20} required value={accountUsername} onChange={(event) => setAccountUsername(event.target.value)} /></label>
-                <label>Password<input type="password" autoComplete={accountMode === "register" ? "new-password" : "current-password"} minLength={10} maxLength={128} required value={accountPassword} onChange={(event) => setAccountPassword(event.target.value)} /></label>
-                <button className="primary" disabled={accountBusy || !accountUsername.trim() || accountPassword.length < 10}>{accountMode === "register" ? "Create account" : "Log in"}</button>
-              </form>
-              <button type="button" disabled={accountBusy} onClick={() => setAccountMode((mode) => mode === "register" ? "login" : "register")}>{accountMode === "register" ? "Already have an account? Log in" : "Need an account? Create one"}</button>
-            </>}
-          </section>}
+          {menu && (
+            <div className={styles.options} aria-label="Chat options">
+              <button
+                onClick={() => {
+                  setDraft("/username ");
+                  setMenu(false);
+                  composer.current?.focus();
+                }}
+              >
+                Change name
+              </button>
+              <button
+                onClick={() => {
+                  setAccountOpen((value) => !value);
+                  setMenu(false);
+                }}
+              >
+                Account {registered ? "· saved" : "· guest"}
+              </button>
+              <button
+                onClick={() => {
+                  setRules(true);
+                  setMenu(false);
+                }}
+              >
+                Player rules
+              </button>
+              <button
+                onClick={() => {
+                  setReporting(true);
+                  setSelected(null);
+                  setMenu(false);
+                }}
+              >
+                Report a message
+              </button>
+            </div>
+          )}
+          {accountOpen && (
+            <section
+              className={styles.accountPanel}
+              aria-label="Player account"
+            >
+              {registered ? (
+                <>
+                  <strong>Saved account</strong>
+                  <p>
+                    Signed in as <b>{name}</b>. Your name and chat history stay
+                    linked to this account.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={accountBusy}
+                    onClick={() => void logoutAccount()}
+                  >
+                    Log out
+                  </button>
+                </>
+              ) : (
+                <>
+                  <strong>
+                    {accountMode === "register" ? "Save this name" : "Log in"}
+                  </strong>
+                  <p>
+                    {accountMode === "register"
+                      ? "Create an account to keep your username and chat identity across devices. Guest chat still works without an account."
+                      : "Log in to restore your saved username and chat identity."}
+                  </p>
+                  <form onSubmit={submitAccount}>
+                    <label>
+                      Username
+                      <input
+                        autoComplete="username"
+                        minLength={3}
+                        maxLength={20}
+                        required
+                        value={accountUsername}
+                        onChange={(event) =>
+                          setAccountUsername(event.target.value)
+                        }
+                      />
+                    </label>
+                    <label>
+                      Password
+                      <input
+                        type="password"
+                        autoComplete={
+                          accountMode === "register"
+                            ? "new-password"
+                            : "current-password"
+                        }
+                        minLength={10}
+                        maxLength={128}
+                        required
+                        value={accountPassword}
+                        onChange={(event) =>
+                          setAccountPassword(event.target.value)
+                        }
+                      />
+                    </label>
+                    <button
+                      className="primary"
+                      disabled={
+                        accountBusy ||
+                        !accountUsername.trim() ||
+                        accountPassword.length < 10
+                      }
+                    >
+                      {accountMode === "register" ? "Create account" : "Log in"}
+                    </button>
+                  </form>
+                  <button
+                    type="button"
+                    disabled={accountBusy}
+                    onClick={() =>
+                      setAccountMode((mode) =>
+                        mode === "register" ? "login" : "register",
+                      )
+                    }
+                  >
+                    {accountMode === "register"
+                      ? "Already have an account? Log in"
+                      : "Need an account? Create one"}
+                  </button>
+                </>
+              )}
+            </section>
+          )}
           <div className={styles.roomPicker}>
-            <label>Chat room <select aria-label="Chat room" value={activeRoom} onChange={(event) => selectRoom(event.target.value)}><option value="">Global Chat</option>{rooms.map((item) => <option key={item.id} value={item.id}>{item.name} ({item.count})</option>)}</select></label>
-            <form onSubmit={createRoom}><input aria-label="New public room name" placeholder="Create a public room" maxLength={24} value={newRoom} onChange={(event) => setNewRoom(event.target.value)} /><button disabled={busy || !newRoom.trim()}>Create</button></form>
+            <label>
+              Chat room{" "}
+              <select
+                aria-label="Chat room"
+                value={activeRoom}
+                onChange={(event) => selectRoom(event.target.value)}
+              >
+                <option value="">Global Chat</option>
+                {rooms.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name} ({item.count})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <form onSubmit={createRoom}>
+              <input
+                aria-label="New public room name"
+                placeholder="Create a public room"
+                maxLength={24}
+                value={newRoom}
+                onChange={(event) => setNewRoom(event.target.value)}
+              />
+              <button disabled={busy || !newRoom.trim()}>Create</button>
+            </form>
           </div>
-          {!activeRoom && (room.locked || room.slow > 0 || room.pinned || warning) && <aside className={styles.roomNotice} aria-label="Chat notices">
-            {room.locked && <p role="status">Posting is paused by moderators.</p>}
-            {!room.locked && room.slow > 0 && <p>Slow mode · {room.slow}s between messages</p>}
-            {room.pinned && <p><strong>Pinned · {room.pinned.name}</strong> {room.pinned.text}</p>}
-            {warning && <p role="status"><strong>Moderator warning</strong> {warning}</p>}
-          </aside>}
-          {activeRoom && <p className={styles.roomNotice}>Public room · Messages are visible to everyone. Use /room to check your current room.</p>}
+          {(paused ||
+            (!activeRoom && (room.slow > 0 || room.pinned)) ||
+            warning) && (
+            <aside className={styles.roomNotice} aria-label="Chat notices">
+              {paused && <p role="status">Posting is paused by moderators.</p>}
+              {restrictions.map((r) => (
+                <p key={r.id} role="status">
+                  <strong>
+                    {r.kind === "pause"
+                      ? "Chat paused"
+                      : "Community restriction"}
+                  </strong>{" "}
+                  · {r.reason}
+                  {r.expires && (
+                    <> · Until {new Date(r.expires).toLocaleString("en-US")}</>
+                  )}
+                </p>
+              ))}
+              {!activeRoom && !room.locked && room.slow > 0 && (
+                <p>Slow mode · {room.slow}s between messages</p>
+              )}
+              {!activeRoom && room.pinned && (
+                <p>
+                  <strong>Pinned · {room.pinned.name}</strong>{" "}
+                  {room.pinned.text}
+                </p>
+              )}
+              {warning && (
+                <p role="status">
+                  <strong>Moderator warning</strong> {warning}
+                </p>
+              )}
+            </aside>
+          )}
+          {activeRoom && (
+            <p className={styles.roomNotice}>
+              Public room · Messages are visible to everyone. Use /room to check
+              your current room.
+            </p>
+          )}
           <div className={styles.messageSearch}>
             <Search size={15} aria-hidden="true" />
-            <input aria-label="Search loaded messages" placeholder="Search messages…" value={filter} onChange={(event) => setFilter(event.target.value)} />
-            {filter && <button type="button" onClick={() => setFilter("")}>Clear</button>}
+            <input
+              aria-label="Search loaded messages"
+              placeholder="Search messages…"
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+            />
+            {filter && (
+              <button type="button" onClick={() => setFilter("")}>
+                Clear
+              </button>
+            )}
           </div>
-          <div ref={list} className={styles.messages} aria-label="Recent messages" role="log" tabIndex={0} onScroll={(event) => {
-            const e = event.currentTarget;
-            follow.current = e.scrollHeight - e.scrollTop - e.clientHeight < 45;
-            if (follow.current) setPending(0);
-          }}>
-            {older && messages.length > 0 && <button onClick={() => void more()} disabled={busy}>Load older messages</button>}
-            {!messages.length && <div className={styles.empty}><MessageCircle aria-hidden="true" /><p>No messages in this view.</p></div>}
-            {messages.length > 0 && !messages.some((item) => !filter || `${item.name} ${item.text}`.toLowerCase().includes(filter.toLowerCase())) && <div className={styles.empty}><Search aria-hidden="true" /><p>No messages match “{filter}”.</p></div>}
-            {messages.filter((item) => !filter || `${item.name} ${item.text}`.toLowerCase().includes(filter.toLowerCase())).map((item) => <article key={item.id} className={item.announcement ? styles.announcement : undefined}>
-              <div className={styles.messageHead}><strong>{item.name}</strong><time title={new Date(item.created).toLocaleString()} dateTime={new Date(item.created).toISOString()}>{time.format(item.created)}</time><div className={styles.messageActions}><button type="button" aria-label={`Reply to ${item.name}`} title="Reply" onClick={() => replyTo(item)}><Reply size={13} /></button><button type="button" aria-label="Copy message" title="Copy" onClick={() => void copyMessage(item)}><Copy size={13} /></button>{!activeRoom && !item.announcement && <button type="button" aria-label={`Report message by ${item.name}`} title="Report" onClick={() => { setSelected(item.id); setReporting(true); }}><Flag aria-hidden="true" size={13} /></button>}</div></div>
-              <p>{item.text}</p>
-            </article>)}
+          <div
+            ref={list}
+            className={styles.messages}
+            aria-label="Recent messages"
+            role="log"
+            tabIndex={0}
+            onScroll={(event) => {
+              const e = event.currentTarget;
+              follow.current =
+                e.scrollHeight - e.scrollTop - e.clientHeight < 45;
+              if (follow.current) setPending(0);
+            }}
+          >
+            {older && messages.length > 0 && (
+              <button onClick={() => void more()} disabled={busy}>
+                Load older messages
+              </button>
+            )}
+            {!messages.length && (
+              <div className={styles.empty}>
+                <MessageCircle aria-hidden="true" />
+                <p>No messages in this view.</p>
+              </div>
+            )}
+            {messages.length > 0 &&
+              !messages.some(
+                (item) =>
+                  !filter ||
+                  `${item.name} ${item.text}`
+                    .toLowerCase()
+                    .includes(filter.toLowerCase()),
+              ) && (
+                <div className={styles.empty}>
+                  <Search aria-hidden="true" />
+                  <p>No messages match “{filter}”.</p>
+                </div>
+              )}
+            {messages
+              .filter(
+                (item) =>
+                  !filter ||
+                  `${item.name} ${item.text}`
+                    .toLowerCase()
+                    .includes(filter.toLowerCase()),
+              )
+              .map((item) => (
+                <article
+                  key={item.id}
+                  className={
+                    item.announcement ? styles.announcement : undefined
+                  }
+                >
+                  <div className={styles.messageHead}>
+                    <strong>{item.name}</strong>
+                    <time
+                      title={new Date(item.created).toLocaleString()}
+                      dateTime={new Date(item.created).toISOString()}
+                    >
+                      {time.format(item.created)}
+                    </time>
+                    <div className={styles.messageActions}>
+                      <button
+                        type="button"
+                        aria-label={`Reply to ${item.name}`}
+                        title="Reply"
+                        onClick={() => replyTo(item)}
+                      >
+                        <Reply size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Copy message"
+                        title="Copy"
+                        onClick={() => void copyMessage(item)}
+                      >
+                        <Copy size={13} />
+                      </button>
+                      {!activeRoom && !item.announcement && (
+                        <button
+                          type="button"
+                          aria-label={`Report message by ${item.name}`}
+                          title="Report"
+                          onClick={() => {
+                            setSelected(item.id);
+                            setReporting(true);
+                          }}
+                        >
+                          <Flag aria-hidden="true" size={13} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <p>{item.text}</p>
+                </article>
+              ))}
           </div>
-          {pending > 0 && !activeRoom && <button className={styles.jump} onClick={() => { if (list.current) list.current.scrollTop = list.current.scrollHeight; follow.current = true; setPending(0); }}><ArrowDown size={14} aria-hidden="true" />{pending} new {pending === 1 ? "message" : "messages"}</button>}
+          {pending > 0 && (
+            <button
+              className={styles.jump}
+              onClick={() => {
+                if (list.current)
+                  list.current.scrollTop = list.current.scrollHeight;
+                follow.current = true;
+                setPending(0);
+              }}
+            >
+              <ArrowDown size={14} aria-hidden="true" />
+              {pending} new {pending === 1 ? "message" : "messages"}
+            </button>
+          )}
           <div className={styles.chatBottom}>
-            {reporting && <div className={styles.report}>
-              <label>Message to report<select value={selected ?? ""} onChange={(e) => setSelected(Number(e.target.value) || null)}><option value="">Choose a message</option>{messages.filter((m) => !m.announcement).filter((m, index, items) => m.id === selected || index >= items.length - 35).reverse().map((m) => <option key={m.id} value={m.id}>{m.name}: {m.text.slice(0, 52)}</option>)}</select></label>
-              <label>Reason<input value={reason} maxLength={250} onChange={(e) => setReason(e.target.value)} /></label>
-              <button type="button" onClick={() => void submitReport()}>Submit report</button>{" "}<button type="button" onClick={() => setReporting(false)}>Cancel report</button>
-            </div>}
-            <div className={styles.chatStatus}><span>{name && `Chatting as ${name}`}</span><button type="button" onClick={() => setNote("/username NAME · /online · /clear · /rules · /report · /rooms · /create NAME · /join NAME · /room · /roll [sides] · /flip · /me ACTION")}>Commands</button></div>
-            {note && <p role="status">{note}</p>}{error && <p role="alert">{error}</p>}
+            {reporting && (
+              <div className={styles.report}>
+                <label>
+                  Message to report
+                  <select
+                    value={selected ?? ""}
+                    onChange={(e) =>
+                      setSelected(Number(e.target.value) || null)
+                    }
+                  >
+                    <option value="">Choose a message</option>
+                    {messages
+                      .filter((m) => !m.announcement)
+                      .filter(
+                        (m, index, items) =>
+                          m.id === selected || index >= items.length - 35,
+                      )
+                      .reverse()
+                      .map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name}: {m.text.slice(0, 52)}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <label>
+                  Reason
+                  <input
+                    value={reason}
+                    maxLength={250}
+                    onChange={(e) => setReason(e.target.value)}
+                  />
+                </label>
+                <button type="button" onClick={() => void submitReport()}>
+                  Submit report
+                </button>{" "}
+                <button type="button" onClick={() => setReporting(false)}>
+                  Cancel report
+                </button>
+              </div>
+            )}
+            <div className={styles.chatStatus}>
+              <span>{name && `Chatting as ${name}`}</span>
+              <button
+                type="button"
+                onClick={() =>
+                  setNote(
+                    "/username NAME · /online · /clear · /rules · /report · /rooms · /create NAME · /join NAME · /room · /roll [sides] · /flip · /me ACTION",
+                  )
+                }
+              >
+                Commands
+              </button>
+            </div>
+            {note && <p role="status">{note}</p>}
+            {error && <p role="alert">{error}</p>}
             <form className={styles.compose} onSubmit={send}>
-              <textarea ref={composer} aria-label="Global chat message" placeholder="Message or /help" value={draft} rows={2} maxLength={500} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
-              <div className={styles.composeMeta}><span>{draft.length}/500</span><span>Enter to send · Shift+Enter for newline</span></div><button className="primary" disabled={busy || !draft.trim()}><Send size={16} aria-hidden="true" /> <span>Send</span></button>
+              <textarea
+                ref={composer}
+                aria-label="Global chat message"
+                placeholder="Message or /help"
+                value={draft}
+                rows={2}
+                maxLength={500}
+                onChange={(event) => setDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (
+                    event.key === "Enter" &&
+                    !event.shiftKey &&
+                    !event.nativeEvent.isComposing
+                  ) {
+                    event.preventDefault();
+                    event.currentTarget.form?.requestSubmit();
+                  }
+                }}
+              />
+              <div className={styles.composeMeta}>
+                <span>{draft.length}/500</span>
+                <span>Enter to send · Shift+Enter for newline</span>
+              </div>
+              <button
+                className="primary"
+                disabled={busy || paused || !draft.trim()}
+              >
+                <Send size={16} aria-hidden="true" /> <span>Send</span>
+              </button>
             </form>
           </div>
         </section>

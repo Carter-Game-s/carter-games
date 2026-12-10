@@ -1,3 +1,10 @@
+import { communityMessage, enforceMessageBudget } from "./message-policy";
+import { authenticatedPlayer } from "./auth";
+import {
+  assertCommunityAction,
+  communityState,
+  communityOverview,
+} from "./policy";
 import {
   createHash,
   randomBytes,
@@ -15,7 +22,13 @@ import {
   type SiteFeature,
 } from "./rules";
 
-type User = { id: string; name: string; mute: number; ban: number; isRegistered?: boolean };
+type User = {
+  id: string;
+  name: string;
+  mute: number;
+  ban: number;
+  isRegistered?: boolean;
+};
 type Listener = {
   user: string;
   send: (event: string, value: unknown) => void;
@@ -38,9 +51,11 @@ export function db() {
   if (!process.env.PLAYER_CHAT_DB)
     throw new Error("Player chat is unavailable.");
   database = new DatabaseSync(process.env.PLAYER_CHAT_DB);
-  database.exec(`
+  try {
+    database.exec(`
     PRAGMA journal_mode=WAL;
     PRAGMA busy_timeout=2000;
+    BEGIN IMMEDIATE;
     CREATE TABLE IF NOT EXISTS players(id TEXT PRIMARY KEY, name TEXT UNIQUE COLLATE NOCASE NOT NULL,
       seen INTEGER NOT NULL, mute INTEGER NOT NULL DEFAULT 0, ban INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS player_accounts(
@@ -51,6 +66,23 @@ export function db() {
       role TEXT NOT NULL DEFAULT 'player',
       moderator_name TEXT
     );
+    CREATE TABLE IF NOT EXISTS community_restrictions(
+      id TEXT PRIMARY KEY,kind TEXT NOT NULL,scope TEXT NOT NULL,rooms TEXT NOT NULL DEFAULT '[]',
+      target TEXT,reason TEXT NOT NULL,actor TEXT NOT NULL,created INTEGER NOT NULL,expires INTEGER,
+      revoked INTEGER,revoker TEXT,revocation_reason TEXT,seconds INTEGER NOT NULL DEFAULT 0);
+    CREATE INDEX IF NOT EXISTS community_active_restrictions ON community_restrictions(target,expires) WHERE revoked IS NULL;
+    CREATE TABLE IF NOT EXISTS community_audit(id INTEGER PRIMARY KEY AUTOINCREMENT,actor TEXT NOT NULL,
+      action TEXT NOT NULL,target TEXT NOT NULL,reason TEXT NOT NULL,created INTEGER NOT NULL,result TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS player_chat_rooms(id TEXT PRIMARY KEY,name TEXT NOT NULL UNIQUE COLLATE NOCASE,owner TEXT NOT NULL,created INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS player_chat_room_messages(id INTEGER PRIMARY KEY AUTOINCREMENT,room TEXT NOT NULL,user TEXT NOT NULL,
+      nonce TEXT NOT NULL,name TEXT NOT NULL,text TEXT NOT NULL,created INTEGER NOT NULL,UNIQUE(user,nonce));
+    CREATE INDEX IF NOT EXISTS player_chat_room_history ON player_chat_room_messages(room,id DESC);
+    CREATE INDEX IF NOT EXISTS player_chat_room_user ON player_chat_room_messages(user,id DESC);
+    CREATE TABLE IF NOT EXISTS community_sessions(
+      token_hash TEXT PRIMARY KEY, user TEXT NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS community_sessions_user ON community_sessions(user);
+    CREATE INDEX IF NOT EXISTS community_sessions_expiry ON community_sessions(expires);
+    CREATE TABLE IF NOT EXISTS community_legacy_sessions(user TEXT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY AUTOINCREMENT, user TEXT NOT NULL,
       nonce TEXT NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL, created INTEGER NOT NULL,
       announcement INTEGER NOT NULL DEFAULT 0, UNIQUE(user, nonce));
@@ -72,36 +104,28 @@ export function db() {
     CREATE TABLE IF NOT EXISTS report_priority(id INTEGER PRIMARY KEY, level INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS moderation(id INTEGER PRIMARY KEY AUTOINCREMENT,
       action TEXT NOT NULL, target TEXT NOT NULL, created INTEGER NOT NULL);
+    COMMIT;
   `);
+  } catch (error) {
+    try {
+      database.exec("ROLLBACK");
+    } catch {}
+    database.close();
+    database = undefined;
+    throw error;
+  }
   return database;
 }
 
 function ensurePlayerRooms() {
-  db().exec(`
-    CREATE TABLE IF NOT EXISTS player_chat_rooms(
-      id TEXT PRIMARY KEY,
-      name TEXT NOT NULL UNIQUE COLLATE NOCASE,
-      owner TEXT NOT NULL,
-      created INTEGER NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS player_chat_room_messages(
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      room TEXT NOT NULL,
-      user TEXT NOT NULL,
-      nonce TEXT NOT NULL,
-      name TEXT NOT NULL,
-      text TEXT NOT NULL,
-      created INTEGER NOT NULL,
-      UNIQUE(user, nonce)
-    );
-    CREATE INDEX IF NOT EXISTS player_chat_room_history
-      ON player_chat_room_messages(room, id DESC);
-  `);
+  db();
 }
 
 export function getUser(id: string) {
   return db()
-    .prepare("SELECT players.id,players.name,players.mute,players.ban,EXISTS(SELECT 1 FROM player_accounts WHERE player_accounts.user=players.id) AS isRegistered FROM players WHERE players.id=?")
+    .prepare(
+      "SELECT players.id,players.name,players.mute,players.ban,EXISTS(SELECT 1 FROM player_accounts WHERE player_accounts.user=players.id) AS isRegistered FROM players WHERE players.id=?",
+    )
     .get(id) as User | undefined;
 }
 
@@ -139,38 +163,65 @@ export function session(id: string) {
     ) >= 30000
   )
     throw new Error("Chat is at capacity. Try again later.");
-  const created = { id: randomUUID(), name: anonymousName(), mute: 0, ban: 0, isRegistered: false };
+  const created = {
+    id: randomUUID(),
+    name: anonymousName(),
+    mute: 0,
+    ban: 0,
+    isRegistered: false,
+  };
   db()
     .prepare("INSERT INTO players(id,name,seen) VALUES(?,?,?)")
     .run(created.id, created.name, now);
   return created;
 }
 
-
 const accountName = /^[a-z][a-z0-9_-]{2,19}$/i;
 function validateAccountCredentials(username: unknown, password: unknown) {
   if (typeof username !== "string" || !accountName.test(username))
-    throw new Error("Username must be 3–20 characters, start with a letter, and use only letters, numbers, _ or -.");
-  if (/^anonymous/i.test(username) || unsafeName.test(username.replace(/[_-]/g, "")))
+    throw new Error(
+      "Username must be 3–20 characters, start with a letter, and use only letters, numbers, _ or -.",
+    );
+  if (
+    /^anonymous/i.test(username) ||
+    unsafeName.test(username.replace(/[_-]/g, ""))
+  )
     throw new Error("That username is reserved.");
-  if (typeof password !== "string" || password.length < 10 || password.length > 128)
+  if (
+    typeof password !== "string" ||
+    password.length < 10 ||
+    password.length > 128
+  )
     throw new Error("Password must be between 10 and 128 characters.");
 }
 
-export function registerAccount(userId: string, username: unknown, password: unknown) {
+export function registerAccount(
+  userId: string,
+  username: unknown,
+  password: unknown,
+) {
   validateAccountCredentials(username, password);
   const user = getUser(userId);
   if (!user) throw new Error("Guest session expired. Reconnect and try again.");
   if (db().prepare("SELECT 1 FROM player_accounts WHERE user=?").get(userId))
     throw new Error("This session already has an account.");
   const name = username as string;
-  if (db().prepare("SELECT 1 FROM players WHERE name=? COLLATE NOCASE AND id<>?").get(name, userId))
+  if (
+    db()
+      .prepare("SELECT 1 FROM players WHERE name=? COLLATE NOCASE AND id<>?")
+      .get(name, userId)
+  )
     throw new Error("That username is already in use.");
   const salt = randomBytes(16);
   const passwordHash = scryptSync(password as string, salt, 64);
-  db().prepare("INSERT INTO player_accounts(user,username,salt,password_hash) VALUES(?,?,?,?)")
+  db()
+    .prepare(
+      "INSERT INTO player_accounts(user,username,salt,password_hash) VALUES(?,?,?,?)",
+    )
     .run(userId, name, salt.toString("hex"), passwordHash.toString("hex"));
-  db().prepare("UPDATE players SET name=?,seen=? WHERE id=?").run(name, Date.now(), userId);
+  db()
+    .prepare("UPDATE players SET name=?,seen=? WHERE id=?")
+    .run(name, Date.now(), userId);
   for (const listener of listeners)
     if (listener.user === userId) listener.send("name", name);
   if (user.name !== name) broadcast("renamed", { from: user.name, to: name });
@@ -178,22 +229,70 @@ export function registerAccount(userId: string, username: unknown, password: unk
 }
 
 export function loginAccount(username: unknown, password: unknown) {
-  if (typeof username !== "string" || typeof password !== "string" || username.length > 20 || password.length > 128)
+  if (
+    typeof username !== "string" ||
+    typeof password !== "string" ||
+    username.length > 20 ||
+    password.length > 128
+  )
     throw new Error("Invalid username or password.");
-  const account = db().prepare("SELECT user,salt,password_hash FROM player_accounts WHERE username=? COLLATE NOCASE").get(username) as { user: string; salt: string; password_hash: string } | undefined;
+  const account = db()
+    .prepare(
+      "SELECT user,salt,password_hash FROM player_accounts WHERE username=? COLLATE NOCASE",
+    )
+    .get(username) as
+    { user: string; salt: string; password_hash: string } | undefined;
   if (!account) throw new Error("Invalid username or password.");
   const supplied = scryptSync(password, Buffer.from(account.salt, "hex"), 64);
   const expected = Buffer.from(account.password_hash, "hex");
-  if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied))
+  if (
+    expected.length !== supplied.length ||
+    !timingSafeEqual(expected, supplied)
+  )
     throw new Error("Invalid username or password.");
-  db().prepare("UPDATE players SET seen=? WHERE id=?").run(Date.now(), account.user);
+  db()
+    .prepare("UPDATE players SET seen=? WHERE id=?")
+    .run(Date.now(), account.user);
   return getUser(account.user)!;
 }
 
 export const connected = () =>
   new Set([...listeners].map((item) => item.user)).size;
-function broadcast(event: string, data: unknown) {
-  for (const listener of listeners) listener.send(event, data);
+export function broadcast(event: string, data: unknown) {
+  for (const listener of listeners) {
+    if (
+      event === "message" ||
+      event === "restored" ||
+      event === "room-message"
+    ) {
+      const room =
+        event === "room-message" ? String((data as { room: string }).room) : "";
+      try {
+        assertCommunityAction({ id: listener.user }, "access", room);
+      } catch {
+        continue;
+      }
+    }
+    listener.send(event, data);
+  }
+}
+
+export function disconnectPlayer(id: string) {
+  for (const listener of [...listeners])
+    if (listener.user === id) listener.close();
+}
+
+export function broadcastCommunityPolicy() {
+  for (const listener of [...listeners]) {
+    const state = communityState(listener.user);
+    listener.send("community-policy", state);
+    if (
+      state.restrictions.some((r) => r.kind === "ban" && r.scope === "platform")
+    ) {
+      listener.send("banned", true);
+      listener.close();
+    }
+  }
 }
 
 function roomControls(): RoomControls {
@@ -275,17 +374,38 @@ export function subscribe(user: User, request: Request) {
         },
       };
       cleanup = listener.close;
-      const heartbeat = setInterval(
-        () => listener.send("heartbeat", null),
-        15000,
-      );
+      let policy = JSON.stringify(communityState(user.id).restrictions);
+      const heartbeat = setInterval(() => {
+        if (
+          request.headers.has("cookie") &&
+          authenticatedPlayer(request)?.id !== user.id
+        ) {
+          listener.close();
+          return;
+        }
+        listener.send("heartbeat", null);
+        const next = communityState(user.id);
+        const key = JSON.stringify(next.restrictions);
+        if (key !== policy) {
+          policy = key;
+          listener.send("community-policy", next);
+        }
+      }, 15000);
       const lifetime = setTimeout(listener.close, 240000);
       listeners.add(listener);
       request.signal.addEventListener("abort", listener.close, { once: true });
       listener.send("snapshot", {
         name: user.name,
-        messages: history(),
+        messages: (() => {
+          try {
+            assertCommunityAction(user, "access");
+            return history();
+          } catch {
+            return [];
+          }
+        })(),
         room: roomControls(),
+        policy: communityState(user.id),
         warning:
           db()
             .prepare("SELECT text FROM player_warnings WHERE user=?")
@@ -309,8 +429,6 @@ export function subscribe(user: User, request: Request) {
   });
 }
 
-const profanity =
-  /\b(?:fuck(?:er|ing)?|shit(?:ty)?|bitch(?:es)?|cunt|nigg(?:er|a)s?)\b/i;
 const unsafeName =
   /(?:admin|moderator|system|staff|owner|official|support|getmoremath|nigg|fuck|shit|bitch|cunt)/i;
 export function rename(user: User, requested: unknown) {
@@ -330,7 +448,11 @@ export function rename(user: User, requested: unknown) {
   )
     throw new Error("That display name is already in use.");
   db().prepare("UPDATE players SET name=? WHERE id=?").run(name, user.id);
-  db().prepare("UPDATE player_accounts SET username=?,moderator_name=CASE WHEN role='community_moderator' THEN ? ELSE moderator_name END WHERE user=?").run(name, name, user.id);
+  db()
+    .prepare(
+      "UPDATE player_accounts SET username=?,moderator_name=CASE WHEN role='community_moderator' THEN ? ELSE moderator_name END WHERE user=?",
+    )
+    .run(name, name, user.id);
   for (const listener of listeners)
     if (listener.user === user.id) listener.send("name", name);
   if (name !== user.name) broadcast("renamed", { from: user.name, to: name });
@@ -354,7 +476,7 @@ export function post(
   announcement = false,
 ) {
   const now = Date.now();
-  if (user.mute > now) throw new Error("You are muted.");
+  if (!announcement) assertCommunityAction(user, "send");
   if (typeof nonce !== "string" || !/^[a-f0-9-]{36}$/i.test(nonce))
     throw new Error("Invalid message ID.");
   if (
@@ -363,17 +485,7 @@ export function post(
       .get(user.id, nonce)
   )
     return;
-  if (
-    !announcement &&
-    Number(
-      db()
-        .prepare(
-          "SELECT count(*) AS count FROM (SELECT created FROM messages WHERE user=? ORDER BY id DESC LIMIT 5) WHERE created>?",
-        )
-        .get(user.id, now - 8000)?.count,
-    ) >= 5
-  )
-    throw new Error("You are sending messages too quickly.");
+  if (!announcement) enforceMessageBudget(user.id, now);
   if (!announcement) {
     const settings = roomControls();
     if (settings.locked) throw new Error("Global Chat is temporarily paused.");
@@ -387,15 +499,7 @@ export function post(
         `Slow mode is on. Wait ${settings.slow} seconds between messages.`,
       );
   }
-  const text = clean(input);
-  if (!announcement && profanity.test(text))
-    throw new Error("Please use appropriate language.");
-  if (
-    /(?:javascript:|data:|\b(?:discord\.gg|bit\.ly|tinyurl\.com)\/|https?:\/\/[^\s]*(?:xn--|\.(?:exe|msi|apk|scr|zip)(?:[/?#\s]|$)))/i.test(
-      text,
-    )
-  )
-    throw new Error("That link is blocked.");
+  const text = announcement ? clean(input) : communityMessage(input);
   if (
     !announcement &&
     db()
@@ -478,7 +582,13 @@ export function isAdmin(request: Request) {
 }
 
 export function isCommunityModerator(userId: string) {
-  return Boolean(db().prepare("SELECT 1 FROM player_accounts WHERE user=? AND role='community_moderator'").get(userId));
+  return Boolean(
+    db()
+      .prepare(
+        "SELECT 1 FROM player_accounts WHERE user=? AND role='community_moderator'",
+      )
+      .get(userId),
+  );
 }
 
 export function siteStatus(): SiteStatus {
@@ -569,6 +679,10 @@ export function review() {
   const asOf = Date.now();
   return {
     asOf,
+    community: communityOverview(),
+    publicRooms: db()
+      .prepare("SELECT id,name FROM player_chat_rooms ORDER BY name LIMIT 100")
+      .all(),
     online: connected(),
     site: siteStatus(),
     room: roomControls(),
@@ -629,11 +743,26 @@ export function moderate(action: string, target: unknown, value: unknown) {
     const player = typeof target === "string" ? getUser(target) : undefined;
     if (!player || (value !== "player" && value !== "community_moderator"))
       throw new Error("Select a player and valid community role.");
-    const account = db().prepare("SELECT username FROM player_accounts WHERE user=?").get(player.id) as { username: string } | undefined;
-    if (!account) throw new Error("Only registered accounts can be community moderators.");
-    db().prepare("UPDATE player_accounts SET role=?,moderator_name=? WHERE user=?")
-      .run(value, value === "community_moderator" ? account.username : null, player.id);
-    auditTarget = player.name + " · " + (value === "community_moderator" ? "community moderator added" : "community moderator removed");
+    const account = db()
+      .prepare("SELECT username FROM player_accounts WHERE user=?")
+      .get(player.id) as { username: string } | undefined;
+    if (!account)
+      throw new Error("Only registered accounts can be community moderators.");
+    db()
+      .prepare(
+        "UPDATE player_accounts SET role=?,moderator_name=? WHERE user=?",
+      )
+      .run(
+        value,
+        value === "community_moderator" ? account.username : null,
+        player.id,
+      );
+    auditTarget =
+      player.name +
+      " · " +
+      (value === "community_moderator"
+        ? "community moderator added"
+        : "community moderator removed");
   } else if (
     ["site-notice", "site-clear", "site-pause", "site-resume"].includes(action)
   ) {
@@ -664,11 +793,15 @@ export function moderate(action: string, target: unknown, value: unknown) {
       .get(roomId) as { id: string; name: string } | undefined;
     if (!room) throw new Error("Room not found.");
     if (action === "clear-room") {
-      db().prepare("DELETE FROM player_chat_room_messages WHERE room=?").run(room.id);
+      db()
+        .prepare("DELETE FROM player_chat_room_messages WHERE room=?")
+        .run(room.id);
       broadcast("room-cleared", room.id);
       auditTarget = `${room.name} · messages cleared`;
     } else {
-      db().prepare("DELETE FROM player_chat_room_messages WHERE room=?").run(room.id);
+      db()
+        .prepare("DELETE FROM player_chat_room_messages WHERE room=?")
+        .run(room.id);
       db().prepare("DELETE FROM player_chat_rooms WHERE id=?").run(room.id);
       broadcast("room-deleted", room.id);
       auditTarget = `${room.name} · room deleted`;
@@ -755,8 +888,12 @@ export function moderate(action: string, target: unknown, value: unknown) {
     if (action === "reset-name") rename(player, "reset");
     else if (action === "set-label") {
       const label = clean(value, 32);
-      if (label.length < 2) throw new Error("Use at least 2 characters for a saved player label.");
-      db().prepare("INSERT INTO player_labels(user,label,updated) VALUES(?,?,?) ON CONFLICT(user) DO UPDATE SET label=excluded.label,updated=excluded.updated")
+      if (label.length < 2)
+        throw new Error("Use at least 2 characters for a saved player label.");
+      db()
+        .prepare(
+          "INSERT INTO player_labels(user,label,updated) VALUES(?,?,?) ON CONFLICT(user) DO UPDATE SET label=excluded.label,updated=excluded.updated",
+        )
         .run(player.id, label, now);
       auditTarget = player.name + " · label: " + label;
     } else if (action === "clear-label") {
@@ -788,11 +925,24 @@ export function moderate(action: string, target: unknown, value: unknown) {
       const globalRows = db()
         .prepare("SELECT id FROM messages WHERE user=?")
         .all(player.id) as Array<{ id: number }>;
-      db().prepare("UPDATE room_controls SET pinned=NULL WHERE pinned IN (SELECT id FROM messages WHERE user=?)").run(player.id);
+      db()
+        .prepare(
+          "UPDATE room_controls SET pinned=NULL WHERE pinned IN (SELECT id FROM messages WHERE user=?)",
+        )
+        .run(player.id);
       db().prepare("DELETE FROM messages WHERE user=?").run(player.id);
-      db().prepare("DELETE FROM hidden_messages WHERE id NOT IN (SELECT id FROM messages)").run();
-      db().prepare("DELETE FROM player_chat_room_messages WHERE user=?").run(player.id);
-      broadcast("purged", globalRows.map((row) => row.id));
+      db()
+        .prepare(
+          "DELETE FROM hidden_messages WHERE id NOT IN (SELECT id FROM messages)",
+        )
+        .run();
+      db()
+        .prepare("DELETE FROM player_chat_room_messages WHERE user=?")
+        .run(player.id);
+      broadcast(
+        "purged",
+        globalRows.map((row) => row.id),
+      );
       broadcast("room", roomControls());
     } else if (action === "hide-player") {
       const rows = db()
