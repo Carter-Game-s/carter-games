@@ -13,6 +13,7 @@ import {
 import { allowRequest, sameOrigin } from "@/lib/proxy/security";
 import {
   connected,
+  selectRoomConnection,
   disconnectPlayer,
   history,
   isAdmin,
@@ -29,6 +30,17 @@ import {
 } from "@/lib/player-chat/server";
 import {
   createRoom,
+  privateRoomsEnabled,
+  roomCapabilities,
+  pinnedRoomMessage,
+  joinRoom,
+  leaveRoom,
+  roomInfo,
+  createInvite,
+  acceptInvite,
+  roomPreference,
+  manageRoom,
+  reportRoomMessage,
   listRooms,
   postRoomMessage,
   roomHistory,
@@ -69,7 +81,18 @@ export async function GET(request: Request) {
   } catch (error) {
     return json({ error: (error as Error).message }, 403);
   }
-  if (params.get("rooms") === "1") return json({ rooms: listRooms() });
+  if (params.get("rooms") === "1")
+    return json({
+      rooms: listRooms(user),
+      privateRoomsEnabled: privateRoomsEnabled(),
+    });
+  if (params.has("info")) {
+    try {
+      return json({ info: roomInfo(user, params.get("info")) });
+    } catch (error) {
+      return json({ error: (error as Error).message }, 403);
+    }
+  }
   const room = params.get("room");
   if (room !== null) {
     if (!allowRequest("player-chat-room-history:" + user.id, 30))
@@ -77,7 +100,14 @@ export async function GET(request: Request) {
     try {
       const before = params.get("before");
       const cursor = before === null ? Number.MAX_SAFE_INTEGER : Number(before);
-      return json({ messages: roomHistory(room, cursor) });
+      const messages = roomHistory(user, room, cursor);
+      if (before === null)
+        selectRoomConnection(user, request, params.get("connection"), room);
+      return json({
+        messages,
+        permissions: roomCapabilities(user, room),
+        pinned: pinnedRoomMessage(user, room),
+      });
     } catch (error) {
       return json({ error: (error as Error).message }, 400);
     }
@@ -89,6 +119,8 @@ export async function GET(request: Request) {
     const id = Number(before);
     if (!Number.isSafeInteger(id) || id < 1)
       return json({ error: "Invalid history cursor." }, 400);
+    if (id === Number.MAX_SAFE_INTEGER)
+      selectRoomConnection(user, request, params.get("connection"), "");
     return json({ messages: history(id) });
   }
   return subscribe(user, request);
@@ -113,7 +145,7 @@ export async function POST(request: Request) {
       const { value, done } = await reader.read();
       if (done) break;
       size += value.length;
-      if (size > 4096) {
+      if (size > 8192) {
         await reader.cancel();
         return json({ error: "Request is too large." }, 413);
       }
@@ -155,6 +187,18 @@ export async function POST(request: Request) {
       ];
       if (communityModerator && action && !communityActions.includes(action))
         return json({ error: "That action requires a full moderator." }, 403);
+      if (
+        communityModerator &&
+        action === "clear-room" &&
+        typeof data.target === "string"
+      ) {
+        const info = roomInfo(moderator!, data.target);
+        if (info.room.visibility !== "public")
+          return json(
+            { error: "Private-room moderation requires a full administrator." },
+            403,
+          );
+      }
       const actor = authenticatedPlayer(request)?.id ?? "key-administrator";
       if (
         communityModerator &&
@@ -169,12 +213,33 @@ export async function POST(request: Request) {
           },
           403,
         );
+      if (action === "room-inspect")
+        return json({
+          ...review(true),
+          roomInspection: roomInfo(
+            { id: actor, platformAdmin: true },
+            data.target,
+          ),
+        });
+      if (action === "room-action") {
+        const settings =
+          data.value && typeof data.value === "object"
+            ? (data.value as Record<string, unknown>)
+            : {};
+        const inspection = manageRoom(
+          { id: actor, platformAdmin: true },
+          data.target,
+          settings.action,
+          settings.settings,
+        );
+        return json({ ...review(true), roomInspection: inspection });
+      }
       if (action === "restriction-issue") issueRestriction(actor, data.value);
       else if (action === "restriction-revoke")
         revokeRestriction(actor, data.target, data.value);
       else if (action) moderate(action, data.target, data.value);
       return json({
-        ...review(),
+        ...review(fullAdmin),
         viewerRole: communityModerator ? "community_moderator" : "admin",
       });
     }
@@ -217,7 +282,15 @@ export async function POST(request: Request) {
         request.headers.get("x-forwarded-proto") === "https" ||
         new URL(request.url).protocol === "https:";
       return json(
-        { name: active.name, registered: Boolean(active.isRegistered) },
+        {
+          name: active.name,
+          registered: Boolean(active.isRegistered),
+          legacyExpired:
+            !user &&
+            /(?:^|;\s*)player-chat-id=[a-f0-9-]{36}(?:;|$)/.test(
+              request.headers.get("cookie") ?? "",
+            ),
+        },
         200,
         {
           "Set-Cookie": `${cookie}=${user ? sessionToken(request) : issueSession(active.id)}; Path=/api/player-chat; HttpOnly; SameSite=Strict; Max-Age=15552000${secure ? "; Secure" : ""}`,
@@ -244,12 +317,45 @@ export async function POST(request: Request) {
       "access",
       typeof data.room === "string" ? data.room : data.op === "send" ? "" : "*",
     );
-    if (!allowRequest("player-chat:" + user.id, 24))
+    if (!allowRequest("player-chat:" + user.id, 60))
       return json({ error: "Slow down. Try again in a minute." }, 429);
     if (data.op === "send") post(user, data.text, data.nonce);
-    else if (data.op === "room-create")
-      return json({ room: createRoom(user, data.name) });
-    else if (data.op === "room-send")
+    else if (data.op === "room-create") {
+      if (!allowRequest("player-chat-room-create:" + user.id, 3))
+        return json(
+          { error: "Too many room creations. Try again shortly." },
+          429,
+        );
+      return json({ room: createRoom(user, data.name, data.settings) });
+    } else if (data.op === "room-join")
+      return json({ room: joinRoom(user, data.room) });
+    else if (data.op === "room-leave") {
+      leaveRoom(user, data.room);
+      return json({ ok: true });
+    } else if (data.op === "room-preference") {
+      roomPreference(user, data.room, data.settings);
+      return json({ ok: true });
+    } else if (data.op === "room-invite") {
+      if (!allowRequest("player-chat-room-invite:" + user.id, 8))
+        return json({ error: "Too many invitations. Try again shortly." }, 429);
+      return json({ invite: createInvite(user, data.room, data.settings) });
+    } else if (data.op === "room-accept")
+      return json({ room: acceptInvite(user, data.token) });
+    else if (data.op === "room-manage")
+      return json({
+        info: manageRoom(
+          { ...user, platformAdmin: isAdmin(request) },
+          data.room,
+          data.action,
+          data.settings,
+        ),
+      });
+    else if (data.op === "room-report") {
+      if (!allowRequest("player-chat-report:" + user.id, 4))
+        return json({ error: "Too many reports." }, 429);
+      reportRoomMessage(user, data.room, data.id, data.reason);
+      return json({ ok: true });
+    } else if (data.op === "room-send")
       postRoomMessage(user, data.room, data.text, data.nonce);
     else if (data.op === "name") {
       if (!allowRequest("player-chat-name:" + user.id, 5))

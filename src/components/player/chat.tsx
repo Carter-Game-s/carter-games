@@ -1,4 +1,7 @@
 "use client";
+import { RoomTools } from "./room-tools";
+import { RoomDirectory } from "./room-directory";
+import type { PublicRoom, RoomVisibility } from "@/lib/player-chat/room-types";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ArrowDown,
@@ -24,11 +27,16 @@ import { RulesDialog } from "./agreement";
 import styles from "./player.module.css";
 
 const endpoint = "/api/player-chat";
+const roomLabel = (visibility?: string) =>
+  visibility === "invite"
+    ? "invite-only"
+    : visibility === "private"
+      ? "private"
+      : "public";
 const time = new Intl.DateTimeFormat("en-US", {
   hour: "numeric",
   minute: "2-digit",
 });
-type PublicRoom = { id: string; name: string; count: number };
 async function act(
   op: string,
   fields: Record<string, unknown> = {},
@@ -81,10 +89,28 @@ export function GlobalChat({
   const [error, setError] = useState("");
   const [draft, setDraft] = useState("");
   const [filter, setFilter] = useState("");
+  const connection = useRef("");
+  const needsMainHistory = useRef(false);
+  const readAt = useRef(new Map<string, number>());
+  const [privateRooms, setPrivateRooms] = useState(false);
+  const [roomCapabilities, setRoomCapabilities] = useState<string[]>([]);
+  const [roomPinned, setRoomPinned] = useState<PlayerMessage | null>(null);
+  const [userId, setUserId] = useState("");
+  const [newVisibility, setNewVisibility] = useState<RoomVisibility>("public");
+  const [inviteCode, setInviteCode] = useState(() =>
+    typeof window === "undefined"
+      ? ""
+      : (new URLSearchParams(window.location.hash.slice(1)).get("roomInvite") ??
+        ""),
+  );
   const [rooms, setRooms] = useState<PublicRoom[]>([]);
   const [activeRoom, setActiveRoom] = useState("");
   const [newRoom, setNewRoom] = useState("");
-  const pendingSend = useRef<{ text: string; nonce: string } | null>(null);
+  const pendingSend = useRef<{
+    text: string;
+    nonce: string;
+    room: string;
+  } | null>(null);
   const [reason, setReason] = useState("");
   const [selected, setSelected] = useState<number | null>(null);
   const [reporting, setReporting] = useState(false);
@@ -103,6 +129,15 @@ export function GlobalChat({
   const restore = useRef<{ height: number; top: number } | null>(null);
   const currentRoom = rooms.find((item) => item.id === activeRoom);
 
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const fragment = new URLSearchParams(url.hash.slice(1));
+    if (fragment.has("roomInvite")) {
+      fragment.delete("roomInvite");
+      url.hash = fragment.toString();
+      window.history.replaceState(window.history.state, "", url.toString());
+    }
+  }, []);
   useEffect(() => {
     activeRoomRef.current = activeRoom;
   }, [activeRoom]);
@@ -123,6 +158,7 @@ export function GlobalChat({
       ? (body.rooms as PublicRoom[])
       : [];
     setRooms(available);
+    setPrivateRooms(Boolean(body.privateRoomsEnabled));
     return available;
   }
 
@@ -132,7 +168,7 @@ export function GlobalChat({
     let timer: ReturnType<typeof setTimeout>;
     async function connect() {
       try {
-        const { name, registered } = await act(
+        const { name, registered, legacyExpired } = await act(
           "session",
           { version: agreementVersion },
           controller.signal,
@@ -140,11 +176,17 @@ export function GlobalChat({
         if (controller.signal.aborted) return;
         setName(name);
         setRegistered(Boolean(registered));
-        stream = new EventSource(endpoint);
+        if (legacyExpired)
+          setNote(
+            "An older guest session expired during a security update. Saved accounts can sign in to restore access.",
+          );
+        stream = new EventSource(endpoint + "?protocol=rooms-v2");
         stream.onopen = () => setState("Connected");
         stream.onerror = () => setState("Reconnecting…");
         stream.addEventListener("snapshot", ({ data }) => {
           const snapshot = JSON.parse(data) as {
+            connection?: string;
+            user?: string;
             room: RoomControls;
             policy?: CommunityState;
             warning: string | null;
@@ -162,6 +204,8 @@ export function GlobalChat({
             latest.current,
             snapshot.messages.at(-1)?.id ?? 0,
           );
+          connection.current = snapshot.connection ?? "";
+          setUserId(snapshot.user ?? "");
           setName(snapshot.name);
           setRoom(snapshot.room);
           if (snapshot.policy) setPolicy(snapshot.policy);
@@ -224,6 +268,38 @@ export function GlobalChat({
           if (!showing.current) setUnread((n) => n + 1);
           else if (!follow.current) setPending((n) => n + 1);
         });
+        stream.addEventListener("room-message-deleted", ({ data }) => {
+          const update = JSON.parse(data) as { room: string; message: number };
+          if (update.room === activeRoomRef.current)
+            setMessages((items) =>
+              items.filter((item) => item.id !== update.message),
+            );
+        });
+        stream.addEventListener("room-updated", () => {
+          setRoomSync((n) => n + 1);
+        });
+        stream.addEventListener("room-activity", ({ data }) => {
+          const update = JSON.parse(data) as { room: string };
+          setRooms((items) =>
+            items.map((item) =>
+              item.id === update.room
+                ? { ...item, unread: (item.unread ?? 0) + 1 }
+                : item,
+            ),
+          );
+        });
+        stream.addEventListener("room-access-changed", ({ data }) => {
+          const update = JSON.parse(data) as { room: string };
+          if (update.room === activeRoomRef.current) {
+            needsMainHistory.current = true;
+            setActiveRoom("");
+            setMessages([]);
+            setError(
+              "Room access changed. Rejoin if you still have permission.",
+            );
+          }
+          void loadRooms().catch(() => {});
+        });
         stream.addEventListener("warning", ({ data }) =>
           setWarning(JSON.parse(data)),
         );
@@ -241,6 +317,7 @@ export function GlobalChat({
         });
         stream.addEventListener("room-deleted", ({ data }) => {
           if (activeRoomRef.current === JSON.parse(data)) {
+            needsMainHistory.current = true;
             setActiveRoom("");
             setMessages([]);
             setOlder(true);
@@ -334,9 +411,10 @@ export function GlobalChat({
     const controller = new AbortController();
     const refresh = async () => {
       try {
+        if (!activeRoom && !needsMainHistory.current) return;
         const url = activeRoom
-          ? `${endpoint}?room=${encodeURIComponent(activeRoom)}`
-          : `${endpoint}?before=${Number.MAX_SAFE_INTEGER}`;
+          ? `${endpoint}?room=${encodeURIComponent(activeRoom)}&connection=${encodeURIComponent(connection.current)}`
+          : `${endpoint}?before=${Number.MAX_SAFE_INTEGER}&connection=${encodeURIComponent(connection.current)}`;
         const response = await fetch(url, {
           signal: controller.signal,
           cache: "no-store",
@@ -358,7 +436,12 @@ export function GlobalChat({
             .sort((a, b) => a.id - b.id)
             .slice(-220),
         );
+        if (!activeRoom) needsMainHistory.current = false;
         setOlder((body.messages as PlayerMessage[]).length >= 35);
+        setRoomCapabilities(
+          Array.isArray(body.permissions) ? body.permissions : [],
+        );
+        setRoomPinned(body.pinned ?? null);
       } catch (error) {
         if (!controller.signal.aborted) setError((error as Error).message);
       }
@@ -369,6 +452,41 @@ export function GlobalChat({
       controller.abort();
     };
   }, [open, activeRoom, roomSync, name]);
+
+  useEffect(() => {
+    const cursor = messages.at(-1)?.id;
+    if (
+      !open ||
+      !activeRoom ||
+      !currentRoom?.memberRole ||
+      !cursor ||
+      !follow.current ||
+      document.visibilityState !== "visible"
+    )
+      return;
+    const timer = setTimeout(
+      () => {
+        readAt.current.set(activeRoom, Date.now());
+        void act("room-preference", {
+          room: activeRoom,
+          settings: { read: true, cursor },
+        })
+          .then(() =>
+            setRooms((items) =>
+              items.map((room) =>
+                room.id === activeRoom ? { ...room, unread: 0 } : room,
+              ),
+            ),
+          )
+          .catch(() => {});
+      },
+      Math.max(
+        300,
+        10000 - (Date.now() - (readAt.current.get(activeRoom) ?? 0)),
+      ),
+    );
+    return () => clearTimeout(timer);
+  }, [open, activeRoom, currentRoom?.memberRole, messages]);
 
   useEffect(() => {
     const element = list.current;
@@ -392,7 +510,10 @@ export function GlobalChat({
   }
 
   function selectRoom(id: string) {
+    needsMainHistory.current = !id;
     setActiveRoom(id);
+    setRoomCapabilities([]);
+    setRoomPinned(null);
     setMessages([]);
     setOlder(true);
     setPending(0);
@@ -401,7 +522,7 @@ export function GlobalChat({
     const chosen = rooms.find((item) => item.id === id);
     setNote(
       chosen
-        ? `Joined public room “${chosen.name}”.`
+        ? `Joined ${roomLabel(chosen.visibility)} room “${chosen.name}”.`
         : "Returned to Global Chat.",
     );
   }
@@ -483,8 +604,8 @@ export function GlobalChat({
             const available = await loadRooms();
             setNote(
               available.length
-                ? `Public rooms: ${available.map((item) => item.name).join(", ")}`
-                : "No public rooms yet. Create one with /create NAME.",
+                ? `Available rooms: ${available.map((item) => item.name).join(", ")}`
+                : "No available rooms yet. Create one with /create NAME.",
             );
             break;
           }
@@ -515,7 +636,7 @@ export function GlobalChat({
             );
             if (!chosen)
               throw new Error(
-                "Room not found. Use /rooms to see public rooms.",
+                "Room not found. Use /rooms to see available rooms.",
               );
             selectRoom(chosen.id);
             break;
@@ -523,7 +644,7 @@ export function GlobalChat({
           case "room":
             setNote(
               activeRoom
-                ? `You are in public room “${currentRoom?.name || activeRoom}”.`
+                ? `You are in ${roomLabel(currentRoom?.visibility)} room “${currentRoom?.name || activeRoom}”.`
                 : "You are in Global Chat.",
             );
             break;
@@ -553,18 +674,17 @@ export function GlobalChat({
             throw new Error("Unknown command. Use /help.");
         }
       } else {
-        const sendFields = {
-          text,
-          nonce: crypto.randomUUID(),
-          ...(activeRoom ? { room: activeRoom } : {}),
-        };
-        if (activeRoom) await act("room-send", sendFields);
-        else {
-          if (pendingSend.current?.text !== text)
-            pendingSend.current = { text, nonce: crypto.randomUUID() };
-          await act("send", pendingSend.current);
-          pendingSend.current = null;
-        }
+        if (
+          pendingSend.current?.text !== text ||
+          pendingSend.current?.room !== activeRoom
+        )
+          pendingSend.current = {
+            text,
+            nonce: crypto.randomUUID(),
+            room: activeRoom,
+          };
+        await act(activeRoom ? "room-send" : "send", pendingSend.current);
+        pendingSend.current = null;
       }
       setDraft((current) => (current === draft ? "" : current));
     } catch (error) {
@@ -580,13 +700,18 @@ export function GlobalChat({
     setBusy(true);
     setError("");
     try {
-      const result = await act("room-create", { name: newRoom });
+      const result = await act("room-create", {
+        name: newRoom,
+        settings: { visibility: newVisibility },
+      });
       await loadRooms();
       setActiveRoom(result.room.id);
       setMessages([]);
       setOlder(false);
       setNewRoom("");
-      setNote(`Created and joined public room “${result.room.name}”.`);
+      setNote(
+        `Created and joined ${roomLabel(result.room.visibility)} room “${result.room.name}”.`,
+      );
     } catch (error) {
       setError((error as Error).message);
     } finally {
@@ -656,7 +781,11 @@ export function GlobalChat({
     if (!selected || !reason.trim())
       return setError("Choose a message and enter a reason.");
     try {
-      await act("report", { id: selected, reason });
+      await act(activeRoom ? "room-report" : "report", {
+        id: selected,
+        reason,
+        ...(activeRoom ? { room: activeRoom } : {}),
+      });
       setReporting(false);
       setReason("");
       setError("");
@@ -848,33 +977,6 @@ export function GlobalChat({
               )}
             </section>
           )}
-          <div className={styles.roomPicker}>
-            <label>
-              Chat room{" "}
-              <select
-                aria-label="Chat room"
-                value={activeRoom}
-                onChange={(event) => selectRoom(event.target.value)}
-              >
-                <option value="">Global Chat</option>
-                {rooms.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name} ({item.count})
-                  </option>
-                ))}
-              </select>
-            </label>
-            <form onSubmit={createRoom}>
-              <input
-                aria-label="New public room name"
-                placeholder="Create a public room"
-                maxLength={24}
-                value={newRoom}
-                onChange={(event) => setNewRoom(event.target.value)}
-              />
-              <button disabled={busy || !newRoom.trim()}>Create</button>
-            </form>
-          </div>
           {(paused ||
             (!activeRoom && (room.slow > 0 || room.pinned)) ||
             warning) && (
@@ -909,12 +1011,115 @@ export function GlobalChat({
               )}
             </aside>
           )}
-          {activeRoom && (
-            <p className={styles.roomNotice}>
-              Public room · Messages are visible to everyone. Use /room to check
-              your current room.
-            </p>
-          )}
+          <div className={styles.communityControls}>
+            <RoomDirectory
+              rooms={rooms}
+              userId={userId}
+              active={activeRoom}
+              choose={selectRoom}
+            />
+            <div className={styles.roomPicker}>
+              <label>
+                Chat room{" "}
+                <select
+                  aria-label="Chat room"
+                  value={activeRoom}
+                  onChange={(event) => selectRoom(event.target.value)}
+                >
+                  <option value="">Global Chat</option>
+                  {rooms.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name} ({item.count})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <form onSubmit={createRoom}>
+                <input
+                  aria-label="New room name"
+                  placeholder="Create a room"
+                  maxLength={24}
+                  value={newRoom}
+                  onChange={(event) => setNewRoom(event.target.value)}
+                />
+                <select
+                  aria-label="New room visibility"
+                  value={newVisibility}
+                  onChange={(e) =>
+                    setNewVisibility(e.target.value as RoomVisibility)
+                  }
+                >
+                  <option value="public">Public</option>
+                  {privateRooms && (
+                    <>
+                      <option value="private">Private</option>
+                      <option value="invite">Invite-only</option>
+                    </>
+                  )}
+                </select>
+                <button disabled={busy || !newRoom.trim()}>Create</button>
+              </form>
+            </div>
+            <details className={styles.roomTools} name="community-tools">
+              <summary>Join with an invitation</summary>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setError("");
+                  try {
+                    const result = await act("room-accept", {
+                      token: (() => {
+                        const value = inviteCode.trim();
+                        if (/^[a-f0-9]{64}$/.test(value)) return value;
+                        const url = new URL(value);
+                        if (url.origin !== window.location.origin)
+                          throw new Error(
+                            "Use an invitation link for this website.",
+                          );
+                        return (
+                          new URLSearchParams(url.hash.slice(1)).get(
+                            "roomInvite",
+                          ) ?? ""
+                        );
+                      })(),
+                    });
+                    await loadRooms();
+                    selectRoom(result.room.id);
+                    setInviteCode("");
+                  } catch (error) {
+                    setError((error as Error).message);
+                  }
+                }}
+              >
+                <label>
+                  Invitation code or link
+                  <input
+                    value={inviteCode}
+                    onChange={(e) => setInviteCode(e.target.value)}
+                    maxLength={2048}
+                    autoComplete="off"
+                  />
+                </label>
+                <button disabled={!inviteCode.trim()}>Accept invitation</button>
+              </form>
+            </details>
+            {currentRoom && (
+              <RoomTools
+                key={currentRoom.id}
+                room={currentRoom}
+                userId={userId}
+                version={roomSync}
+                request={act}
+                changed={() => setRoomSync((n) => n + 1)}
+                left={() => selectRoom("")}
+              />
+            )}
+            {activeRoom && roomPinned && (
+              <p className={styles.roomNotice}>
+                <strong>Pinned · {roomPinned.name}</strong> {roomPinned.text}
+              </p>
+            )}
+          </div>
           <div className={styles.messageSearch}>
             <Search size={15} aria-hidden="true" />
             <input
@@ -1006,7 +1211,44 @@ export function GlobalChat({
                       >
                         <Copy size={13} />
                       </button>
-                      {!activeRoom && !item.announcement && (
+                      {activeRoom &&
+                        ["pin", "delete-messages"].some((cap) =>
+                          roomCapabilities.includes(cap),
+                        ) &&
+                        ["pin", "delete-message"].map(
+                          (action) =>
+                            (action === "pin"
+                              ? roomCapabilities.includes("pin")
+                              : roomCapabilities.includes(
+                                  "delete-messages",
+                                )) && (
+                              <button
+                                key={action}
+                                type="button"
+                                aria-label={`${action === "pin" ? "Pin" : "Delete"} room message`}
+                                onClick={async () => {
+                                  const reason = window.prompt(
+                                    "Reason for this room moderation action:",
+                                  );
+                                  if (!reason || reason.trim().length < 3)
+                                    return;
+                                  try {
+                                    await act("room-manage", {
+                                      room: activeRoom,
+                                      action,
+                                      settings: { message: item.id, reason },
+                                    });
+                                    setRoomSync((n) => n + 1);
+                                  } catch (error) {
+                                    setError((error as Error).message);
+                                  }
+                                }}
+                              >
+                                {action === "pin" ? "Pin" : "Delete"}
+                              </button>
+                            ),
+                        )}
+                      {!item.announcement && (
                         <button
                           type="button"
                           aria-label={`Report message by ${item.name}`}

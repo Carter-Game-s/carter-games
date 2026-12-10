@@ -1,5 +1,7 @@
+import { assertRoomAccess } from "./rooms";
+import { communityRoomSchema } from "./room-schema";
 import { communityMessage, enforceMessageBudget } from "./message-policy";
-import { authenticatedPlayer } from "./auth";
+import { authenticatedPlayer, sessionToken } from "./auth";
 import {
   assertCommunityAction,
   blockedCommunityRecipients,
@@ -31,6 +33,10 @@ type User = {
   isRegistered?: boolean;
 };
 type Listener = {
+  id: string;
+  session: string;
+  room: string;
+  subscriptionAware: boolean;
   user: string;
   send: (event: string, value: unknown) => void;
   close: () => void;
@@ -105,6 +111,7 @@ export function db() {
     CREATE TABLE IF NOT EXISTS report_priority(id INTEGER PRIMARY KEY, level INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS moderation(id INTEGER PRIMARY KEY AUTOINCREMENT,
       action TEXT NOT NULL, target TEXT NOT NULL, created INTEGER NOT NULL);
+    ${communityRoomSchema}
     COMMIT;
   `);
   } catch (error) {
@@ -149,7 +156,9 @@ export function session(id: string) {
       .prepare(
         `DELETE FROM players WHERE seen<? AND mute<? AND ban<?
       AND id NOT IN (SELECT user FROM reports WHERE resolved=0)
-      AND id NOT IN (SELECT user FROM player_accounts)`,
+      AND id NOT IN (SELECT user FROM player_accounts)
+      AND id NOT IN (SELECT owner FROM player_chat_rooms)
+      AND id NOT IN (SELECT user FROM community_room_members)`,
       )
       .run(now - day * 180, now, now);
   }
@@ -257,21 +266,106 @@ export function loginAccount(username: unknown, password: unknown) {
   return getUser(account.user)!;
 }
 
+export const connectedPlayerIds = () =>
+  new Set([...listeners].map((item) => item.user));
 export const connected = () =>
   new Set([...listeners].map((item) => item.user)).size;
+export function selectRoomConnection(
+  user: User,
+  request: Request,
+  connection: string | null,
+  room: string,
+) {
+  if (!connection) return;
+  if (room) assertRoomAccess(user, room);
+  else assertCommunityAction(user, "access", "");
+  const listener = [...listeners].find(
+    (item) =>
+      item.id === connection &&
+      item.user === user.id &&
+      item.session === sessionToken(request),
+  );
+  if (listener) {
+    listener.room = room;
+    listener.subscriptionAware = true;
+  }
+}
 export function broadcast(event: string, data: unknown) {
-  const content =
-    event === "message" || event === "restored" || event === "room-message";
-  const room =
-    event === "room-message" ? String((data as { room: string }).room) : "";
+  if (event === "room-access-changed") {
+    const update = data as { room: string; user: string };
+    for (const listener of listeners)
+      if (listener.user === update.user) {
+        if (listener.room === update.room) listener.room = "";
+        listener.send(event, data);
+      }
+    return;
+  }
+  const roomEvent = [
+    "room-message",
+    "room-message-deleted",
+    "room-deleted",
+    "room-cleared",
+    "room-updated",
+    "room-presence",
+  ].includes(event);
+  const room = roomEvent
+    ? typeof data === "string"
+      ? data
+      : String((data as { room: string }).room)
+    : "";
+  const settings = roomEvent
+    ? db()
+        .prepare(
+          "SELECT visibility,deleted FROM community_room_settings WHERE room=?",
+        )
+        .get(room)
+    : null;
+  let audience = [...listeners].filter(
+    (listener) =>
+      !roomEvent ||
+      listener.room === room ||
+      (!listener.subscriptionAware && settings?.visibility === "public"),
+  );
+  if (roomEvent) {
+    if (!settings || (settings.deleted && event !== "room-deleted")) return;
+    if (settings.visibility !== "public") {
+      const members = new Set(
+        db()
+          .prepare("SELECT user FROM community_room_members WHERE room=?")
+          .all(room)
+          .map((row) => row.user),
+      );
+      audience = audience.filter((listener) => members.has(listener.user));
+    }
+  }
+  const content = roomEvent || event === "message" || event === "restored";
   const blocked = content
     ? blockedCommunityRecipients(
-        [...listeners].map((listener) => listener.user),
+        audience.map((listener) => listener.user),
         room,
       )
     : null;
-  for (const listener of listeners)
+  for (const listener of audience)
     if (!blocked?.has(listener.user)) listener.send(event, data);
+  if (event === "room-message") {
+    const members = new Set(
+      db()
+        .prepare(
+          "SELECT user FROM community_room_members WHERE room=? AND notify=1",
+        )
+        .all(room)
+        .map((row) => row.user),
+    );
+    const others = [...listeners].filter(
+      (listener) => listener.room !== room && members.has(listener.user),
+    );
+    const denied = blockedCommunityRecipients(
+      others.map((listener) => listener.user),
+      room,
+    );
+    for (const listener of others)
+      if (!denied.has(listener.user)) listener.send("room-activity", { room });
+  }
 }
 
 export function disconnectPlayer(id: string) {
@@ -279,8 +373,9 @@ export function disconnectPlayer(id: string) {
     if (listener.user === id) listener.close();
 }
 
-export function broadcastCommunityPolicy() {
+export function broadcastCommunityPolicy(user?: string) {
   for (const listener of [...listeners]) {
+    if (user && listener.user !== user) continue;
     const state = communityState(listener.user);
     listener.send("community-policy", state);
     if (
@@ -342,6 +437,11 @@ export function subscribe(user: User, request: Request) {
     start(controller) {
       let ended = false;
       const listener: Listener = {
+        id: randomUUID(),
+        session: sessionToken(request),
+        room: "",
+        subscriptionAware:
+          new URL(request.url).searchParams.get("protocol") === "rooms-v2",
         user: user.id,
         send(event, data) {
           if (ended) return;
@@ -392,6 +492,8 @@ export function subscribe(user: User, request: Request) {
       listeners.add(listener);
       request.signal.addEventListener("abort", listener.close, { once: true });
       listener.send("snapshot", {
+        connection: listener.id,
+        user: user.id,
         name: user.name,
         messages: (() => {
           try {
@@ -671,15 +773,17 @@ function applySitePolicy(
   return siteFeatures[target as SiteFeature];
 }
 
-export function review() {
+export function review(includePrivate = true) {
   ensurePlayerRooms();
   const asOf = Date.now();
   return {
     asOf,
-    community: communityOverview(),
+    community: communityOverview(includePrivate),
     publicRooms: db()
-      .prepare("SELECT id,name FROM player_chat_rooms ORDER BY name LIMIT 100")
-      .all(),
+      .prepare(
+        "SELECT r.id,r.name FROM player_chat_rooms r JOIN community_room_settings s ON s.room=r.id WHERE s.deleted IS NULL AND (s.visibility='public' OR ?=1) ORDER BY r.name LIMIT 100",
+      )
+      .all(Number(includePrivate)),
     online: connected(),
     site: siteStatus(),
     room: roomControls(),
@@ -786,22 +890,32 @@ export function moderate(action: string, target: unknown, value: unknown) {
     ensurePlayerRooms();
     const roomId = typeof target === "string" ? target : "";
     const room = db()
-      .prepare("SELECT id,name FROM player_chat_rooms WHERE id=?")
-      .get(roomId) as { id: string; name: string } | undefined;
+      .prepare(
+        "SELECT r.id,r.name,s.visibility FROM player_chat_rooms r JOIN community_room_settings s ON s.room=r.id WHERE r.id=?",
+      )
+      .get(roomId) as
+      { id: string; name: string; visibility: string } | undefined;
     if (!room) throw new Error("Room not found.");
     if (action === "clear-room") {
       db()
-        .prepare("DELETE FROM player_chat_room_messages WHERE room=?")
-        .run(room.id);
+        .prepare(
+          "INSERT OR IGNORE INTO community_room_hidden(message,room,actor,created) SELECT id,room,'platform-moderator',? FROM player_chat_room_messages WHERE room=?",
+        )
+        .run(now, room.id);
       broadcast("room-cleared", room.id);
-      auditTarget = `${room.name} · messages cleared`;
+      auditTarget =
+        room.visibility === "public"
+          ? `${room.name} · messages cleared`
+          : "Private room messages cleared";
     } else {
       db()
-        .prepare("DELETE FROM player_chat_room_messages WHERE room=?")
-        .run(room.id);
-      db().prepare("DELETE FROM player_chat_rooms WHERE id=?").run(room.id);
+        .prepare("UPDATE community_room_settings SET deleted=? WHERE room=?")
+        .run(now, room.id);
       broadcast("room-deleted", room.id);
-      auditTarget = `${room.name} · room deleted`;
+      auditTarget =
+        room.visibility === "public"
+          ? `${room.name} · room deleted`
+          : "Private room deleted";
     }
   } else if (action === "announce") {
     post(

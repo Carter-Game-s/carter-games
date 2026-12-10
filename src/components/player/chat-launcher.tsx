@@ -1,5 +1,11 @@
 "use client";
-import { useState, type ComponentType } from "react";
+import {
+  useState,
+  useEffect,
+  useRef,
+  useCallback,
+  type ComponentType,
+} from "react";
 import { MessageCircle } from "lucide-react";
 import styles from "./player.module.css";
 
@@ -11,7 +17,8 @@ export function ChatLauncher() {
   }> | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  async function activate() {
+  const invitationAttempted = useRef(false);
+  const activate = useCallback(async () => {
     if (loading) return;
     setLoading(true);
     setError("");
@@ -23,7 +30,16 @@ export function ChatLauncher() {
     } finally {
       setLoading(false);
     }
-  }
+  }, [loading]);
+  useEffect(() => {
+    if (
+      !invitationAttempted.current &&
+      new URLSearchParams(window.location.hash.slice(1)).has("roomInvite")
+    ) {
+      invitationAttempted.current = true;
+      void activate();
+    }
+  }, [activate]);
   if (Chat) return <Chat initialOpen />;
   return (
     <>

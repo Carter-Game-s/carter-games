@@ -158,7 +158,7 @@ it("never accepts stable account IDs as bearer credentials, isolates logout and 
   revokeSession(request(token));
   expect(authenticatedPlayer(request(token))).toBeUndefined();
   expect(session("").id).not.toBe(u.id);
-  expect(migrateGuest(request(u.id))?.id).toBe(u.id);
+  expect(migrateGuest(request(u.id))).toBeUndefined();
   expect(migrateGuest(request(u.id))).toBeUndefined();
 });
 

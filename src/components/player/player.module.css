@@ -476,3 +476,32 @@
   border: 1px solid var(--line);
   border-radius: var(--panel-radius);
 }
+
+.roomTools { flex: none; border-bottom: 1px solid var(--line); font-size: .8rem; }
+.roomTools summary { padding: .5rem .85rem; cursor: pointer; min-height: 36px; }
+.roomToolsBody { padding: .5rem .85rem; max-height: min(45dvh, 23rem); overflow: auto; overscroll-behavior: contain; }
+.roomTools form { display: grid; gap: .5rem; padding: .5rem .85rem; }
+.roomToolsBody form { padding: .5rem 0; }
+.roomTools label { display: grid; gap: .25rem; }
+.roomTools input,.roomTools select,.roomTools textarea { width: 100%; min-width: 0; }
+.roomTools h3 { font-size: .9rem; margin-top: .75rem; }
+.roomToolsBody p { margin: .4rem 0; overflow-wrap: anywhere; }
+.roomActions { display: flex; flex-wrap: wrap; gap: .4rem; margin: .4rem 0; }
+.roomActions button { min-height: 36px; }
+.roomMembers { max-height: 10rem; overflow: auto; padding: 0; }
+.roomMembers li { display: flex; justify-content: space-between; gap: .5rem; padding: .2rem 0; }
+.roomMembers small { color: var(--muted); }
+.roomDirectory { flex: none; border-bottom: 1px solid var(--line); font-size: .8rem; }
+.roomDirectory summary { padding: .5rem .85rem; cursor: pointer; min-height: 36px; }
+.roomDirectory nav { max-height: min(45dvh,23rem); overflow: auto; overscroll-behavior: contain; padding: .5rem .85rem; }
+.roomDirectory h3 { font-size: .85rem; margin: .6rem 0 .25rem; }
+.roomDirectory label { display: grid; gap: .2rem; margin: .3rem 0; }
+.roomDirectory input,.roomDirectory select { width: 100%; min-width: 0; }
+.roomDirectory button { display: flex; align-items: center; gap: .4rem; width: 100%; text-align: left; min-height: 40px; margin: .25rem 0; overflow-wrap: anywhere; }
+.roomDirectory button[aria-current] { border-color: var(--accent); }
+.roomDirectory small { display: block; color: var(--muted); font-size: .7rem; }
+.roomDirectory strong { margin-left: auto; color: var(--accent); }
+.roomColumns { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: .65rem; }
+.communityControls { flex: 0 1 auto; min-height: 0; max-height: 45%; overflow: auto; overscroll-behavior: contain; }
+.communityControls .roomToolsBody,.communityControls .roomDirectory nav { max-height: 16rem; }
+.roomNotice { flex-shrink: 0; max-height: min(20dvh, 8rem); overflow: auto; }

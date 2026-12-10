@@ -1,0 +1,71 @@
+# Carter Games community overhaul — resume checkpoint
+
+Updated December 10, 2026. Preserve current design, all production data/secrets, existing services and rollback releases. Continue implementation; the overall task is not complete.
+
+## Current verified production before the room rollout
+
+- master and production: 9d3c7efeba2bcabde5eb7f7d92e4ba9285a794bf.
+- Active release: /opt/carter-games-production/releases/9d3c7efeba2b.dZT5md.
+- Earlier critical release: e54131b7ed85087e3adab0dfefb57918a6539bbe.
+- GitHub runs 48654003930 and 48656735744 passed.
+- Production idle chat: zero requests/connections before activation. Initial JS 232047→225969 bytes. After activation 233234 bytes. No broad page-speed improvement claim.
+- Real Cookie Clicker save/input/reload and native/packed 2048 input/reload passed desktop/mobile after both releases.
+
+## Room release ready for commit/deployment
+
+Implemented public/private/invite-only access checks, persistent membership, owner/moderator roles, individual room grants, member limits, descriptions/categories/icons/rules, discovery/filtering/favorites/recent/unread preferences, isolated room subscriptions, invitations (hashed; expiry/use/revocation; fragment URLs), transfer/archive/soft deletion, scoped mute/ban/kick/pause/slow actions, independent revocation, reports with preserved evidence and reporter privacy, report review, pin/delete actions and room audit history. Global platform restrictions remain authoritative.
+
+Security details:
+- Client-visible policy must redact inaccessible private rooms. Authorization uses the separate unredacted enforcement state. Do not merge these paths.
+- Restriction authority is explicitly stored as platform vs room; account role names do not determine whether owners can revoke a platform restriction.
+- Legacy UUID guest bearer migration is retired before exposing stable member IDs. Existing opaque sessions, accounts, IDs, names and stored content remain. Unmigrated old guests receive a new session plus a notice; never accept a public player ID as proof of ownership.
+- Private creation defaults OFF unless COMMUNITY_PRIVATE_ROOMS=1. Read/access enforcement remains ON even when creation is disabled.
+- First deploy and verify this compatible access-enforcing release with private creation off. It becomes the rollback floor. Only then enable private creation and restart/test. Never roll back enabled private data to e54131b/9d3c7ef while community APIs are enabled; those versions lack membership enforcement.
+- Additive migration uses one IMMEDIATE transaction. A clone of a private backup passed integrity; all 17 prior content/identity/session tables retained identical data. Only legacy retirement flags intentionally changed.
+
+Validation:
+- Full suite: 202 tests, 38 files, passed (/tmp/carter-rooms-tests-release.log).
+- Lint/type checks passed; final production build passed (/tmp/carter-rooms-build-release.log).
+- /tmp/carter-rooms-browser-release.log: desktop/mobile private discovery/history/send denial, fragment invitation, actual two-user exchange, scoped mute/revoke, moderator assignment, ban access revocation, archive/delete; keyboard-sized and landscape composer bounds passed.
+- /tmp/carter-rooms-global-release.log: desktop/mobile global pause propagation/direct-API enforcement, revocation, one stream, no room polling and logout passed. Sample delivery 306/233 ms; no universal latency claim.
+- Physical Safari/iPhone/Android not tested; Chromium emulation only.
+
+## Immediate resume commands
+
+1. Read this file plus /opt/carter-games-production/PROGRESS.md. The external progress log records the latest deployed hash after this checkpoint was committed.
+2. In /opt/carter-games: `git status -sb`, `git log -5 --oneline`, `git fetch origin master`. Preserve any existing work; never reset/force-push.
+3. Check `df -h /`, `readlink -f /opt/carter-games-production/current`, `cat /opt/carter-games-production/current/.release-revision`, and `systemctl is-active carter-games-production`.
+4. Check /tmp/carter-rooms-deploy.log and `gh run list --branch master --limit 3`. Do not assume activation from a successful build.
+5. If the room release is not deployed, take a fresh SQLite backup using SQLite backup API (not a raw copy of a live WAL database), verify integrity, and invoke `/usr/local/sbin/carter-games-update FULL_VERIFIED_SHA`. Retain the prior release.
+6. Verify public HTTPS, API access denials, real browser room messaging and service logs. Confirm exact active revision.
+7. Record the safe rollback release before enabling private creation. Add COMMUNITY_PRIVATE_ROOMS=1 only as a documented app environment setting, preserving all other values/file permissions; back up config first. Restart and verify. Do not alter unrelated Pageflare services.
+
+## Reproducing isolated browser checks
+
+- Source production build: `bun run lint`, `bun run typecheck`, `bun run test`, `bun run build`.
+- Stop ONLY carter-community-staging before rebuilding source .next. Production uses isolated release directories and must not be stopped for a source build.
+- Staging fixture: /tmp/carter-community-stage.env; isolated DB /tmp/carter-community-stage.sqlite; private test key /tmp/carter-community-stage-key. Never substitute the production DB or credentials. These are root-private and may need regeneration after reboot.
+- If the transient unit was collected, recreate it:
+  `systemd-run --unit=carter-community-staging --property=WorkingDirectory=/opt/carter-games --property=EnvironmentFile=/tmp/carter-community-stage.env /opt/carter-games-production/bun --bun run next start --hostname 127.0.0.1 --port 3190`
+- Ensure HTTP readiness before testing. A stopped transient unit can disappear after reset-failed; do not assume `systemctl start` can recreate it.
+- Set COMMUNITY_PRIVATE_ROOMS=1 in the isolated fixture env to test private creation. The file also needs PLAYER_CHAT_DB and PLAYER_CHAT_ADMIN_HASH. Generate a random 32-byte hex test key, write it privately to the key file, store only its SHA-256 hash in the env; never print it.
+- Run with COMMUNITY_TEST_URL=http://127.0.0.1:3190 and PW_BROWSER_PATH=/root/.cache/ms-playwright/chromium-1243/chrome-linux64/chrome:
+  `node tools/test-room-browser.mjs`
+  `COMMUNITY_TEST_ADMIN_KEY_FILE=/tmp/carter-community-stage-key node tools/test-community-browser.mjs`
+- Both tools reject non-loopback targets. The latter pauses ALL chat; never run it against production conversations.
+
+## Next priorities — explicit latest user steering
+
+1. Finish/verify current room rollout and commit all verified work.
+2. Interactive account relationship graph and expanded moderation dashboard, ahead of minor polish.
+3. Use evidence-based manual reviews only. No fingerprinting, cross-site identifiers, IP-derived account associations or automatic sanctions.
+4. Graph must use stable IDs, bounded/paginated data, actual records, restricted server-side access and audited reads/reviews. Suspected relationships must remain visibly unconfirmed.
+5. Reuse existing moderation-key and account auth; limited community moderators must not receive relationship data by default. Implement granular capability checks before delegation.
+6. Dashboard should expose actual room/sanction/report/relationship data with search/pagination and functioning actions. No placeholder tabs/statistics.
+7. Cases, append-only notes/reviews, warning history/acknowledgment/appeals, expanded global RBAC/hierarchy and complete reporting remain unfinished. Preserve IDs/history when adding them.
+8. Fix permanent login-name vs display-name separation with regression tests when working on identities; existing rename updates the account username. Do not fabricate legacy creation dates/name history.
+9. Keep source/progress/changelog updated, commit/push tested batches to master, deploy stable builds and verify before starting another large batch.
+
+## Explicit limitations
+
+Alternate-account relationship graph, relationship review records, case workspace, expanded global role system, full unified warnings/appeals and dashboard redesign are NOT implemented yet. Room foundation is substantial but does not include every requested feature (room warnings, bulk actions, full message reply/mention semantics, all notification workflows, etc.). Do not report the entire overhaul complete.

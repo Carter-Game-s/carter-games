@@ -9,7 +9,7 @@ import {
 } from "./policy-types";
 
 type Action = "send" | "access" | "create" | "invite";
-export function communityState(user?: string): CommunityState {
+function enforcementState(user?: string): CommunityState {
   const now = Date.now();
   const rows = db()
     .prepare(
@@ -25,9 +25,38 @@ export function communityState(user?: string): CommunityState {
     })) as CommunityRestriction[],
   };
 }
-export function communityOverview(): CommunityState {
-  const now = Date.now();
+function disclosedRestrictions(
+  state: CommunityState,
+  user?: string,
+): CommunityState {
+  const visible = new Set(
+    db()
+      .prepare(
+        `SELECT r.id FROM player_chat_rooms r JOIN community_room_settings s ON s.room=r.id
+    WHERE s.deleted IS NULL AND (s.visibility='public' OR EXISTS(SELECT 1 FROM community_room_members m WHERE m.room=r.id AND m.user=?))`,
+      )
+      .all(user ?? "")
+      .map((row) => String(row.id)),
+  );
   return {
+    ...state,
+    restrictions: state.restrictions.flatMap((restriction) => {
+      if (
+        restriction.scope !== "rooms" ||
+        (user && restriction.target === user)
+      )
+        return [restriction];
+      const rooms = restriction.rooms.filter((room) => visible.has(room));
+      return rooms.length ? [{ ...restriction, rooms }] : [];
+    }),
+  };
+}
+export function communityState(user?: string): CommunityState {
+  return disclosedRestrictions(enforcementState(user), user);
+}
+export function communityOverview(includePrivate = true): CommunityState {
+  const now = Date.now();
+  const state = {
     asOf: now,
     restrictions: db()
       .prepare(
@@ -40,6 +69,7 @@ export function communityOverview(): CommunityState {
         rooms: JSON.parse(String(r.rooms)),
       })) as CommunityRestriction[],
   };
+  return includePrivate ? state : disclosedRestrictions(state);
 }
 export function assertCommunityAction(
   user: { id: string },
@@ -60,7 +90,7 @@ export function assertCommunityAction(
   if (action === "send" && Number(player.mute) > now)
     throw new Error("You are muted across community chat.");
   const restrictions = applicableRestrictions(
-    communityState(user.id),
+    enforcementState(user.id),
     room,
     now,
   );
@@ -79,16 +109,26 @@ export function assertCommunityAction(
       );
     if (action === "send" && r.kind === "slow") {
       const since = now - r.seconds * 1000;
-      if (
+      const mainRecent =
+        r.scope !== "rooms" &&
         db()
-          .prepare(`SELECT 1 FROM messages WHERE user=? AND created>? LIMIT 1`)
-          .get(user.id, since) ||
-        db()
-          .prepare(
-            `SELECT 1 FROM player_chat_room_messages WHERE user=? AND created>? LIMIT 1`,
-          )
-          .get(user.id, since)
-      )
+          .prepare("SELECT 1 FROM messages WHERE user=? AND created>? LIMIT 1")
+          .get(user.id, since);
+      const roomRecent =
+        r.scope === "platform"
+          ? db()
+              .prepare(
+                "SELECT 1 FROM player_chat_room_messages WHERE user=? AND created>? LIMIT 1",
+              )
+              .get(user.id, since)
+          : r.scope === "rooms"
+            ? db()
+                .prepare(
+                  "SELECT 1 FROM player_chat_room_messages WHERE user=? AND room=? AND created>? LIMIT 1",
+                )
+                .get(user.id, room, since)
+            : false;
+      if (mainRecent || roomRecent)
         throw new Error(
           `Slow mode: wait ${r.seconds} seconds between messages.`,
         );
@@ -103,7 +143,11 @@ export function assertCommunityAction(
     throw new Error("Main chat is temporarily paused.");
 }
 
-export function issueRestriction(actor: string, input: unknown) {
+export function issueRestriction(
+  actor: string,
+  input: unknown,
+  authority: "platform" | "room" = "platform",
+) {
   if (!actor || !input || typeof input !== "object")
     throw new Error("Invalid restriction.");
   const data = input as Record<string, unknown>;
@@ -128,6 +172,8 @@ export function issueRestriction(actor: string, input: unknown) {
     (!Number.isInteger(minutes) || minutes < 1 || minutes > 525600)
   )
     throw new Error("Use 1–525600 minutes or no expiration.");
+  if (kind === "create" && scope !== "platform")
+    throw new Error("Room creation restrictions require platform scope.");
   const rooms = Array.isArray(data.rooms) ? [...new Set(data.rooms)] : [];
   if (
     scope === "rooms" &&
@@ -176,6 +222,17 @@ export function issueRestriction(actor: string, input: unknown) {
       );
     db()
       .prepare(
+        "INSERT INTO community_restriction_authority(restriction,level) VALUES(?,?)",
+      )
+      .run(id, authority);
+    for (const room of rooms)
+      db()
+        .prepare(
+          "INSERT INTO community_restriction_rooms(restriction,room) VALUES(?,?)",
+        )
+        .run(id, String(room));
+    db()
+      .prepare(
         "INSERT INTO community_audit(actor,action,target,reason,created,result) VALUES(?,?,?,?,?,?)",
       )
       .run(
@@ -184,7 +241,7 @@ export function issueRestriction(actor: string, input: unknown) {
         id,
         data.reason.trim(),
         now,
-        JSON.stringify({ kind, scope, rooms, target }),
+        JSON.stringify({ kind, scope, rooms, target, authority }),
       );
     db().exec("COMMIT");
   } catch (error) {

@@ -35,6 +35,9 @@ export function issueSession(user: string) {
       "INSERT INTO community_sessions(token_hash,user,created,expires) VALUES(?,?,?,?)",
     )
     .run(digest(token), user, now, now + duration);
+  db()
+    .prepare("INSERT OR IGNORE INTO community_legacy_sessions(user) VALUES(?)")
+    .run(user);
   return token;
 }
 export function revokeSession(request: Request) {
@@ -44,8 +47,17 @@ export function revokeSession(request: Request) {
       .prepare("DELETE FROM community_sessions WHERE token_hash=?")
       .run(digest(token));
 }
-// One-time migration preserves pre-account anonymous identities without treating account IDs as credentials.
+// Retained only for compatibility with the earlier schema; retired before room IDs are disclosed.
 export function migrateGuest(request: Request) {
+  // Public player IDs are identifiers, never proof of a guest's identity.
+  if (
+    db()
+      .prepare(
+        "SELECT 1 FROM community_migrations WHERE name='legacy-bearer-retired'",
+      )
+      .get()
+  )
+    return undefined;
   const legacy = request.headers
     .get("cookie")
     ?.match(/(?:^|;\s*)player-chat-id=([a-f0-9-]{36})(?:;|$)/)?.[1];

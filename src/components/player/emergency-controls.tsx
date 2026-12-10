@@ -54,7 +54,10 @@ export function EmergencyControls({
           Action
           <select
             value={kind}
-            onChange={(e) => setKind(e.target.value as CommunityKind)}
+            onChange={(e) => {
+              setKind(e.target.value as CommunityKind);
+              if (e.target.value === "create") setScope("platform");
+            }}
           >
             <option value="pause">Pause messaging</option>
             <option value="create">Disable room creation</option>
@@ -67,6 +70,7 @@ export function EmergencyControls({
           Scope
           <select
             value={scope}
+            disabled={kind === "create"}
             onChange={(e) => setScope(e.target.value as CommunityScope)}
           >
             <option value="platform">All chat and rooms</option>

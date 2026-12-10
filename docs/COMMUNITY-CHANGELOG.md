@@ -70,7 +70,7 @@ This document covers the current overhaul. It does not mark the entire requested
 - JS transferred in the first public comparison: 231031→232047 bytes.
 - Isolated indexed room-sender query benchmark: median 1000-query batch 240.324→11.496 ms, 95.2% lower query cost, with 100k synthetic messages and 300 users. This is not a page-load speedup claim.
 
-## Performance batch in staging — not yet deployed
+## Deployed performance batch — 9d3c7ef
 
 - Loads the heavier chat module and creates the chat session/stream only when requested.
 - Opens the panel on the first click and keeps it mounted across shared-shell navigation afterward.
@@ -81,7 +81,7 @@ This document covers the current overhaul. It does not mark the entire requested
 - Added a lazy-launcher regression and reproducible fan-out benchmark.
 - Added tools/test-community-browser.mjs for repeatable isolated two-user tests. It refuses non-loopback targets to prevent accidental production-wide pause tests.
 - Targeted 13-test run, lint, type checking and production build passed. Full suite passed 184 tests in 36 files. Final isolated two-user browser checks passed on desktop and mobile, including messaging, pause enforcement, revocation and logout.
-- Staging confirmed zero chat requests/streams before activation and one stream after activation. Initial staging JS transfer 224281 B; after chat activation 231534 B. A comparable public before/after result is not yet available.
+- Staging confirmed zero chat requests/streams before activation and one stream after activation. Initial staging JS transfer 224281 B; after chat activation 231534 B. Public verification after deployment measured 232047→225969 bytes before chat activation (about 2.62% lower), zero chat requests/streams before activation, and 233234 bytes after activation. Live desktop/mobile Cookie Clicker save/input/reload and native/packed 2048 input/reload passed again. Active production is 9d3c7efeba2bcabde5eb7f7d92e4ba9285a794bf; GitHub run 48656735744 passed.
 - Synthetic fan-out benchmark: median of five 100-broadcast batches, 280 identities, 4907.880→172.359 ms (96.49% lower measured authorization cost).
 
 ## Not yet implemented or fully verified
@@ -101,3 +101,16 @@ Verified backups are private under /opt/carter-games-production/backups. Keep al
 ## Resources
 
 Root volume approximately 125 GiB, 76% used, 31 GiB available at the last checkpoint. No production data, credentials, backups or rollback releases deleted.
+
+## Room moderation foundation — verified release candidate
+
+- Added persistent room settings/memberships, local owner/moderator permissions and individual grants, descriptions/categories/icons/rules, limits, discovery/filtering, favorites/recent rooms, notification preferences and unread tracking.
+- Added membership enforcement for private/invite-only history, details, sends and live events. One transport has individually authorized room subscriptions; inaccessible private policy metadata is redacted.
+- Added hashed, expiring, use-limited, revocable invitations using URL fragments so invitation codes do not reach normal request logs.
+- Added ownership transfer, archiving, soft deletion, scoped mutes/bans/kicks/pauses/slow mode, independent revocation, protected-account/hierarchy checks and explicit platform-vs-room sanction authority.
+- Added room message reports/evidence, private reporter IDs, report resolution, pin/delete actions and room audit views.
+- Retired insecure legacy guest-ID credential exchange before making member IDs visible. Opaque sessions and all stored identity/content records are retained; older unmigrated guests must start a new session or sign in to a saved account.
+- Added bounded 8 KiB request handling for valid multibyte rules; message length remains 500 characters. Room retry IDs now persist across uncertain delivery.
+- Full suite passed 202 tests/38 files. Final build/lint/types passed. Actual desktop/mobile two-user private and global moderation browser flows passed, including landscape and keyboard-sized composer bounds. Backup-clone migration preserved 17 prior content/identity/session tables; legacy retirement flags intentionally changed.
+- Private creation remains disabled by default until this access-enforcing release is verified as the rollback floor. Deployment hash/status is recorded in the production progress log after activation.
+- Alternate-account graph and expanded platform moderation dashboard remain unimplemented; these are the next priorities.
