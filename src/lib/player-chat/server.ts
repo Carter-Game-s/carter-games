@@ -551,6 +551,20 @@ export function moderate(action: string, target: unknown, value: unknown) {
         .changes
     )
       throw new Error("Note not found.");
+  } else if (action === "clear-room" || action === "delete-room") {
+    const roomId = typeof target === "string" ? target : "";
+    const room = db()
+      .prepare("SELECT id,name FROM player_chat_rooms WHERE id=?")
+      .get(roomId) as { id: string; name: string } | undefined;
+    if (!room) throw new Error("Room not found.");
+    if (action === "clear-room") {
+      db().prepare("DELETE FROM player_chat_room_messages WHERE room=?").run(room.id);
+      auditTarget = `${room.name} · messages cleared`;
+    } else {
+      db().prepare("DELETE FROM player_chat_room_messages WHERE room=?").run(room.id);
+      db().prepare("DELETE FROM player_chat_rooms WHERE id=?").run(room.id);
+      auditTarget = `${room.name} · room deleted`;
+    }
   } else if (action === "announce") {
     post(
       { id: "system", name: "System", mute: 0, ban: 0 },
@@ -651,6 +665,16 @@ export function moderate(action: string, target: unknown, value: unknown) {
       db()
         .prepare("DELETE FROM player_notes WHERE id<=?")
         .run(Number(row.lastInsertRowid) - 1500);
+    } else if (action === "purge-player") {
+      const globalRows = db()
+        .prepare("SELECT id FROM messages WHERE user=?")
+        .all(player.id) as Array<{ id: number }>;
+      db().prepare("DELETE FROM messages WHERE user=?").run(player.id);
+      db().prepare("DELETE FROM hidden_messages WHERE id NOT IN (SELECT id FROM messages)").run();
+      db().prepare("DELETE FROM player_chat_room_messages WHERE user=?").run(player.id);
+      db().prepare("UPDATE room_controls SET pinned=NULL WHERE pinned IN (SELECT id FROM hidden_messages)").run();
+      broadcast("purged", globalRows.map((row) => row.id));
+      broadcast("room", roomControls());
     } else if (action === "hide-player") {
       const rows = db()
         .prepare(
