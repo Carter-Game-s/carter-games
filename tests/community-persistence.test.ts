@@ -32,3 +32,12 @@ it("preserves restrictions and audit records across separate application process
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+it("runs the deployment migration gate without opening a stream or exposing configuration", () => {
+  const output = execFileSync(
+    "bun",
+    [path.resolve("infra/production/migrate-community.ts")],
+    { env: { ...process.env, PLAYER_CHAT_DB: ":memory:" }, encoding: "utf8" },
+  );
+  expect(output.trim()).toBe("Community migration and integrity check passed.");
+});
