@@ -83,11 +83,13 @@ export function GlobalChat() {
   const restore = useRef<{ height: number; top: number } | null>(null);
   const currentRoom = rooms.find((item) => item.id === activeRoom);
 
-  async function loadRooms() {
+  async function loadRooms(): Promise<PublicRoom[]> {
     const response = await fetch(endpoint + "?rooms=1", { cache: "no-store" });
     const body = await response.json();
     if (!response.ok) throw new Error(body.error || "Could not load rooms.");
-    setRooms(body.rooms as PublicRoom[]);
+    const available = body.rooms as PublicRoom[];
+    setRooms(available);
+    return available;
   }
 
   useEffect(() => {
@@ -362,9 +364,11 @@ export function GlobalChat() {
             setReporting(true);
             setSelected(null);
             break;
-          case "rooms":
-            await loadRooms();
-            setNote(rooms.length ? `Public rooms: ${rooms.map((item) => item.name).join(", ")}` : "No public rooms yet. Create one with /create NAME.");
+          case "rooms": {
+            const available = await loadRooms();
+            setNote(available.length ? `Public rooms: ${available.map((item) => item.name).join(", ")}` : "No public rooms yet. Create one with /create NAME.");
+            break;
+          }
             break;
           case "create": {
             if (!value) throw new Error("Use /create ROOM NAME.");
