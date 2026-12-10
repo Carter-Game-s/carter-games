@@ -330,7 +330,7 @@ export function rename(user: User, requested: unknown) {
   )
     throw new Error("That display name is already in use.");
   db().prepare("UPDATE players SET name=? WHERE id=?").run(name, user.id);
-  db().prepare("UPDATE player_accounts SET username=? WHERE user=?").run(name, user.id);
+  db().prepare("UPDATE player_accounts SET username=?,moderator_name=CASE WHEN role='community_moderator' THEN ? ELSE moderator_name END WHERE user=?").run(name, name, user.id);
   for (const listener of listeners)
     if (listener.user === user.id) listener.send("name", name);
   if (name !== user.name) broadcast("renamed", { from: user.name, to: name });
@@ -477,6 +477,10 @@ export function isAdmin(request: Request) {
   );
 }
 
+export function isCommunityModerator(userId: string) {
+  return Boolean(db().prepare("SELECT 1 FROM player_accounts WHERE user=? AND role='community_moderator'").get(userId));
+}
+
 export function siteStatus(): SiteStatus {
   const result: SiteStatus = { notice: null, pauses: {} };
   if (!process.env.PLAYER_CHAT_DB) return result;
@@ -577,7 +581,7 @@ export function review() {
       .get(asOf, asOf),
     players: db()
       .prepare(
-        "SELECT players.id,players.name,players.seen,players.mute,players.ban,player_labels.label FROM players LEFT JOIN player_labels ON player_labels.user=players.id ORDER BY players.seen DESC LIMIT 300",
+        "SELECT players.id,players.name,players.seen,players.mute,players.ban,player_labels.label,player_accounts.username,coalesce(player_accounts.role,'guest') AS role,player_accounts.moderator_name AS moderatorName FROM players LEFT JOIN player_labels ON player_labels.user=players.id LEFT JOIN player_accounts ON player_accounts.user=players.id ORDER BY players.seen DESC LIMIT 300",
       )
       .all(),
     playerStats: db()
@@ -621,7 +625,16 @@ export function review() {
 export function moderate(action: string, target: unknown, value: unknown) {
   const now = Date.now();
   let auditTarget = String(target ?? "").slice(0, 36);
-  if (
+  if (action === "community-role") {
+    const player = typeof target === "string" ? getUser(target) : undefined;
+    if (!player || (value !== "player" && value !== "community_moderator"))
+      throw new Error("Select a player and valid community role.");
+    const account = db().prepare("SELECT username FROM player_accounts WHERE user=?").get(player.id) as { username: string } | undefined;
+    if (!account) throw new Error("Only registered accounts can be community moderators.");
+    db().prepare("UPDATE player_accounts SET role=?,moderator_name=? WHERE user=?")
+      .run(value, value === "community_moderator" ? account.username : null, player.id);
+    auditTarget = player.name + " · " + (value === "community_moderator" ? "community moderator added" : "community moderator removed");
+  } else if (
     ["site-notice", "site-clear", "site-pause", "site-resume"].includes(action)
   ) {
     auditTarget = applySitePolicy(action, target, value, now);
