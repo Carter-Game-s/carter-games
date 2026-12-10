@@ -4,6 +4,7 @@ import {
   getUser,
   history,
   isAdmin,
+  isCommunityModerator,
   loginAccount,
   moderate,
   registerAccount,
@@ -107,14 +108,19 @@ export async function POST(request: Request) {
     if (!data || typeof data !== "object")
       return json({ error: "Invalid request." }, 400);
     if (data.op === "admin") {
-      if (!isAdmin(request)) {
+      const fullAdmin = isAdmin(request);
+      const communityModerator = !fullAdmin && isCommunityModerator(identity(request));
+      if (!fullAdmin && !communityModerator) {
         if (!allowRequest("player-chat-admin-denied:" + ip, 12))
           return json({ error: "Slow down." }, 429);
         return json({ error: "Moderator authorization required." }, 403);
       }
-      if (typeof data.action === "string")
-        moderate(data.action, data.target, data.value);
-      return json(review());
+      const action = typeof data.action === "string" ? data.action : "";
+      const communityActions = ["hide", "resolve", "dismiss", "priority", "set-label", "clear-label", "warn", "note", "mute", "unmute", "clear-room"];
+      if (communityModerator && !communityActions.includes(action))
+        return json({ error: "That action requires a full moderator." }, 403);
+      if (action) moderate(action, data.target, data.value);
+      return json({ ...review(), viewerRole: communityModerator ? "community_moderator" : "admin" });
     }
     if (data.op === "logout")
       return json({ ok: true }, 200, { "Set-Cookie": `${cookie}=; Path=/api/player-chat; HttpOnly; SameSite=Strict; Max-Age=0${request.headers.get("x-forwarded-proto") === "https" || new URL(request.url).protocol === "https:" ? "; Secure" : ""}` });
