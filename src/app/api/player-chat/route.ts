@@ -4,7 +4,10 @@ import {
   getUser,
   history,
   isAdmin,
+  isCommunityModerator,
+  loginAccount,
   moderate,
+  registerAccount,
   post,
   rename,
   report,
@@ -105,14 +108,30 @@ export async function POST(request: Request) {
     if (!data || typeof data !== "object")
       return json({ error: "Invalid request." }, 400);
     if (data.op === "admin") {
-      if (!isAdmin(request)) {
+      const fullAdmin = isAdmin(request);
+      const communityModerator = !fullAdmin && isCommunityModerator(identity(request));
+      if (!fullAdmin && !communityModerator) {
         if (!allowRequest("player-chat-admin-denied:" + ip, 12))
           return json({ error: "Slow down." }, 429);
         return json({ error: "Moderator authorization required." }, 403);
       }
-      if (typeof data.action === "string")
-        moderate(data.action, data.target, data.value);
-      return json(review());
+      const action = typeof data.action === "string" ? data.action : "";
+      const communityActions = ["hide", "resolve", "dismiss", "priority", "set-label", "clear-label", "warn", "note", "mute", "unmute", "clear-room"];
+      if (communityModerator && action && !communityActions.includes(action))
+        return json({ error: "That action requires a full moderator." }, 403);
+      if (action) moderate(action, data.target, data.value);
+      return json({ ...review(), viewerRole: communityModerator ? "community_moderator" : "admin" });
+    }
+    if (data.op === "logout")
+      return json({ ok: true }, 200, { "Set-Cookie": `${cookie}=; Path=/api/player-chat; HttpOnly; SameSite=Strict; Max-Age=0${request.headers.get("x-forwarded-proto") === "https" || new URL(request.url).protocol === "https:" ? "; Secure" : ""}` });
+    if (data.op === "login") {
+      if (!allowRequest("player-chat-login:" + ip, 8))
+        return json({ error: "Too many login attempts. Try again shortly." }, 429);
+      const account = loginAccount(data.username, data.password);
+      const secure = request.headers.get("x-forwarded-proto") === "https" || new URL(request.url).protocol === "https:";
+      return json({ name: account.name, registered: true }, 200, {
+        "Set-Cookie": `${cookie}=${account.id}; Path=/api/player-chat; HttpOnly; SameSite=Strict; Max-Age=31536000${secure ? "; Secure" : ""}`,
+      });
     }
     const id = identity(request);
     const user = id ? getUser(id) : undefined;
@@ -130,9 +149,16 @@ export async function POST(request: Request) {
       const secure =
         request.headers.get("x-forwarded-proto") === "https" ||
         new URL(request.url).protocol === "https:";
-      return json({ name: active.name }, 200, {
+      return json({ name: active.name, registered: Boolean(active.isRegistered) }, 200, {
         "Set-Cookie": `${cookie}=${active.id}; Path=/api/player-chat; HttpOnly; SameSite=Strict; Max-Age=15552000${secure ? "; Secure" : ""}`,
       });
+    }
+    if (data.op === "register") {
+      if (!user) return json({ error: "Reconnect to Global Chat before creating an account." }, 403);
+      if (!allowRequest("player-chat-register:" + ip, 4))
+        return json({ error: "Too many account creation attempts. Try again later." }, 429);
+      const account = registerAccount(user.id, data.username, data.password);
+      return json({ name: account.name, registered: true });
     }
     if (!user) return json({ error: "Reconnect to Global Chat." }, 403);
     if (!allowRequest("player-chat:" + user.id, 24))

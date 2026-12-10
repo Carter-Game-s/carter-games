@@ -1,7 +1,9 @@
 import {
   createHash,
+  randomBytes,
   randomInt,
   randomUUID,
+  scryptSync,
   timingSafeEqual,
 } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
@@ -13,7 +15,7 @@ import {
   type SiteFeature,
 } from "./rules";
 
-type User = { id: string; name: string; mute: number; ban: number };
+type User = { id: string; name: string; mute: number; ban: number; isRegistered?: boolean };
 type Listener = {
   user: string;
   send: (event: string, value: unknown) => void;
@@ -41,6 +43,14 @@ export function db() {
     PRAGMA busy_timeout=2000;
     CREATE TABLE IF NOT EXISTS players(id TEXT PRIMARY KEY, name TEXT UNIQUE COLLATE NOCASE NOT NULL,
       seen INTEGER NOT NULL, mute INTEGER NOT NULL DEFAULT 0, ban INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS player_accounts(
+      user TEXT PRIMARY KEY,
+      username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      salt TEXT NOT NULL,
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'player',
+      moderator_name TEXT
+    );
     CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY AUTOINCREMENT, user TEXT NOT NULL,
       nonce TEXT NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL, created INTEGER NOT NULL,
       announcement INTEGER NOT NULL DEFAULT 0, UNIQUE(user, nonce));
@@ -91,7 +101,7 @@ function ensurePlayerRooms() {
 
 export function getUser(id: string) {
   return db()
-    .prepare("SELECT id,name,mute,ban FROM players WHERE id=?")
+    .prepare("SELECT players.id,players.name,players.mute,players.ban,EXISTS(SELECT 1 FROM player_accounts WHERE player_accounts.user=players.id) AS isRegistered FROM players WHERE players.id=?")
     .get(id) as User | undefined;
 }
 
@@ -113,7 +123,8 @@ export function session(id: string) {
     db()
       .prepare(
         `DELETE FROM players WHERE seen<? AND mute<? AND ban<?
-      AND id NOT IN (SELECT user FROM reports WHERE resolved=0)`,
+      AND id NOT IN (SELECT user FROM reports WHERE resolved=0)
+      AND id NOT IN (SELECT user FROM player_accounts)`,
       )
       .run(now - day * 180, now, now);
   }
@@ -128,11 +139,55 @@ export function session(id: string) {
     ) >= 30000
   )
     throw new Error("Chat is at capacity. Try again later.");
-  const created = { id: randomUUID(), name: anonymousName(), mute: 0, ban: 0 };
+  const created = { id: randomUUID(), name: anonymousName(), mute: 0, ban: 0, isRegistered: false };
   db()
     .prepare("INSERT INTO players(id,name,seen) VALUES(?,?,?)")
     .run(created.id, created.name, now);
   return created;
+}
+
+
+const accountName = /^[a-z][a-z0-9_-]{2,19}$/i;
+function validateAccountCredentials(username: unknown, password: unknown) {
+  if (typeof username !== "string" || !accountName.test(username))
+    throw new Error("Username must be 3–20 characters, start with a letter, and use only letters, numbers, _ or -.");
+  if (/^anonymous/i.test(username) || unsafeName.test(username.replace(/[_-]/g, "")))
+    throw new Error("That username is reserved.");
+  if (typeof password !== "string" || password.length < 10 || password.length > 128)
+    throw new Error("Password must be between 10 and 128 characters.");
+}
+
+export function registerAccount(userId: string, username: unknown, password: unknown) {
+  validateAccountCredentials(username, password);
+  const user = getUser(userId);
+  if (!user) throw new Error("Guest session expired. Reconnect and try again.");
+  if (db().prepare("SELECT 1 FROM player_accounts WHERE user=?").get(userId))
+    throw new Error("This session already has an account.");
+  const name = username as string;
+  if (db().prepare("SELECT 1 FROM players WHERE name=? COLLATE NOCASE AND id<>?").get(name, userId))
+    throw new Error("That username is already in use.");
+  const salt = randomBytes(16);
+  const passwordHash = scryptSync(password as string, salt, 64);
+  db().prepare("INSERT INTO player_accounts(user,username,salt,password_hash) VALUES(?,?,?,?)")
+    .run(userId, name, salt.toString("hex"), passwordHash.toString("hex"));
+  db().prepare("UPDATE players SET name=?,seen=? WHERE id=?").run(name, Date.now(), userId);
+  for (const listener of listeners)
+    if (listener.user === userId) listener.send("name", name);
+  if (user.name !== name) broadcast("renamed", { from: user.name, to: name });
+  return getUser(userId)!;
+}
+
+export function loginAccount(username: unknown, password: unknown) {
+  if (typeof username !== "string" || typeof password !== "string" || username.length > 20 || password.length > 128)
+    throw new Error("Invalid username or password.");
+  const account = db().prepare("SELECT user,salt,password_hash FROM player_accounts WHERE username=? COLLATE NOCASE").get(username) as { user: string; salt: string; password_hash: string } | undefined;
+  if (!account) throw new Error("Invalid username or password.");
+  const supplied = scryptSync(password, Buffer.from(account.salt, "hex"), 64);
+  const expected = Buffer.from(account.password_hash, "hex");
+  if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied))
+    throw new Error("Invalid username or password.");
+  db().prepare("UPDATE players SET seen=? WHERE id=?").run(Date.now(), account.user);
+  return getUser(account.user)!;
 }
 
 export const connected = () =>
@@ -275,6 +330,7 @@ export function rename(user: User, requested: unknown) {
   )
     throw new Error("That display name is already in use.");
   db().prepare("UPDATE players SET name=? WHERE id=?").run(name, user.id);
+  db().prepare("UPDATE player_accounts SET username=?,moderator_name=CASE WHEN role='community_moderator' THEN ? ELSE moderator_name END WHERE user=?").run(name, name, user.id);
   for (const listener of listeners)
     if (listener.user === user.id) listener.send("name", name);
   if (name !== user.name) broadcast("renamed", { from: user.name, to: name });
@@ -421,6 +477,10 @@ export function isAdmin(request: Request) {
   );
 }
 
+export function isCommunityModerator(userId: string) {
+  return Boolean(db().prepare("SELECT 1 FROM player_accounts WHERE user=? AND role='community_moderator'").get(userId));
+}
+
 export function siteStatus(): SiteStatus {
   const result: SiteStatus = { notice: null, pauses: {} };
   if (!process.env.PLAYER_CHAT_DB) return result;
@@ -521,7 +581,7 @@ export function review() {
       .get(asOf, asOf),
     players: db()
       .prepare(
-        "SELECT players.id,players.name,players.seen,players.mute,players.ban,player_labels.label FROM players LEFT JOIN player_labels ON player_labels.user=players.id ORDER BY players.seen DESC LIMIT 300",
+        "SELECT players.id,players.name,players.seen,players.mute,players.ban,player_labels.label,player_accounts.username,coalesce(player_accounts.role,'guest') AS role,player_accounts.moderator_name AS moderatorName FROM players LEFT JOIN player_labels ON player_labels.user=players.id LEFT JOIN player_accounts ON player_accounts.user=players.id ORDER BY players.seen DESC LIMIT 300",
       )
       .all(),
     playerStats: db()
@@ -565,7 +625,16 @@ export function review() {
 export function moderate(action: string, target: unknown, value: unknown) {
   const now = Date.now();
   let auditTarget = String(target ?? "").slice(0, 36);
-  if (
+  if (action === "community-role") {
+    const player = typeof target === "string" ? getUser(target) : undefined;
+    if (!player || (value !== "player" && value !== "community_moderator"))
+      throw new Error("Select a player and valid community role.");
+    const account = db().prepare("SELECT username FROM player_accounts WHERE user=?").get(player.id) as { username: string } | undefined;
+    if (!account) throw new Error("Only registered accounts can be community moderators.");
+    db().prepare("UPDATE player_accounts SET role=?,moderator_name=? WHERE user=?")
+      .run(value, value === "community_moderator" ? account.username : null, player.id);
+    auditTarget = player.name + " · " + (value === "community_moderator" ? "community moderator added" : "community moderator removed");
+  } else if (
     ["site-notice", "site-clear", "site-pause", "site-resume"].includes(action)
   ) {
     auditTarget = applySitePolicy(action, target, value, now);

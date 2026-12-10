@@ -23,9 +23,13 @@ type Player = {
   seen?: number;
   mute: number;
   ban: number;
+  username?: string | null;
+  role?: string;
+  moderatorName?: string | null;
 };
 type Overview = {
   asOf: number;
+  viewerRole?: "admin" | "community_moderator";
   totals?: { openReports: number; restrictedPlayers: number };
   online: number;
   room: RoomControls;
@@ -63,6 +67,7 @@ const tabs = [
   ["Room", Radio],
   ["Site", Globe],
   ["Activity", Activity],
+  ["Community", ShieldCheck],
 ] as const;
 type Tab = (typeof tabs)[number][0];
 const time = new Intl.DateTimeFormat("en-US", {
@@ -279,6 +284,10 @@ export default function ModerationPage() {
           <button className="primary" disabled={busy || !key.trim()}>
             {busy ? "Signing in…" : "Sign in"}
           </button>
+          <button type="button" disabled={busy} onClick={() => void request()}>
+            Continue as community moderator
+          </button>
+          <p className={styles.meta}>Sign in to your saved Global Chat account first. This button uses that account's community moderator role.</p>
         </form>
       ) : (
         <>
@@ -310,7 +319,7 @@ export default function ModerationPage() {
             </div>
           </div>
           <nav className={styles.tabs} aria-label="Moderation sections">
-            {tabs.map(([name, Icon]) => (
+            {tabs.filter(([name]) => overview.viewerRole !== "community_moderator" || !["Site", "Room", "Community"].includes(name)).map(([name, Icon]) => (
               <button
                 type="button"
                 key={name}
@@ -888,6 +897,23 @@ export default function ModerationPage() {
                     );
                   })}
                 </div>
+              </div>
+            )}
+            {tab === "Community" && overview.viewerRole !== "community_moderator" && (
+              <div className={styles.list}>
+                <Card title="Community moderators" meta="Registered accounts only">
+                  <p>Community moderators can review reports, hide messages, mute players, save labels and clear public-room history. They cannot ban players, change site settings, manage other moderators or use owner controls.</p>
+                  {roster.filter((p) => p.username).map((p) => (
+                    <div className={styles.row} key={p.id}>
+                      <div>
+                        <strong>{p.moderatorName || p.username}</strong>
+                        <p className={styles.meta}>@{p.username} · {p.role === "community_moderator" ? "Community moderator" : "Player account"}</p>
+                      </div>
+                      {button(p.role === "community_moderator" ? "Remove moderator" : "Promote", "community-role", p.id, p.role === "community_moderator" ? "player" : "community_moderator", p.role === "community_moderator" ? "Remove this community moderator?" : "Promote this account to community moderator?")}
+                    </div>
+                  ))}
+                  {!roster.some((p) => p.username) && <p className={styles.meta}>No registered accounts have appeared in the recent player list yet.</p>}
+                </Card>
               </div>
             )}
             {tab === "Activity" && (

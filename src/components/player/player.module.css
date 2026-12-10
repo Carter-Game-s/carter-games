@@ -450,3 +450,16 @@
   color: var(--muted, #9298a5);
   font-size: 11px;
 }
+
+.accountPanel {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.85rem;
+  border-block: 1px solid var(--line);
+  background: var(--panel);
+}
+.accountPanel p { margin: 0; color: var(--muted); font-size: 0.88rem; }
+.accountPanel form { display: grid; gap: 0.55rem; }
+.accountPanel label { display: grid; gap: 0.25rem; font-size: 0.85rem; }
+.accountPanel input { width: 100%; min-width: 0; }
+.accountPanel button { justify-self: start; }

@@ -56,6 +56,12 @@ export function GlobalChat() {
   });
   const [warning, setWarning] = useState<string | null>(null);
   const [name, setName] = useState("");
+  const [registered, setRegistered] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [accountMode, setAccountMode] = useState<"register" | "login">("register");
+  const [accountUsername, setAccountUsername] = useState("");
+  const [accountPassword, setAccountPassword] = useState("");
+  const [accountBusy, setAccountBusy] = useState(false);
   const [state, setState] = useState("Connecting…");
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
@@ -98,13 +104,14 @@ export function GlobalChat() {
     let timer: ReturnType<typeof setTimeout>;
     async function connect() {
       try {
-        const { name } = await act(
+        const { name, registered } = await act(
           "session",
           { version: agreementVersion },
           controller.signal,
         );
         if (controller.signal.aborted) return;
         setName(name);
+        setRegistered(Boolean(registered));
         stream = new EventSource(endpoint);
         stream.onopen = () => setState("Connected");
         stream.onerror = () => setState("Reconnecting…");
@@ -463,6 +470,43 @@ export function GlobalChat() {
     composer.current?.focus();
   }
 
+  async function submitAccount(event: FormEvent) {
+    event.preventDefault();
+    if (accountBusy) return;
+    setAccountBusy(true);
+    setError("");
+    try {
+      if (accountMode === "register") {
+        const result = await act("register", { username: accountUsername.trim(), password: accountPassword });
+        setName(result.name);
+        setRegistered(true);
+        setNote("Account created. Your username is now saved to this account.");
+      } else {
+        await act("login", { username: accountUsername.trim(), password: accountPassword });
+        window.location.reload();
+        return;
+      }
+      setAccountPassword("");
+      setAccountOpen(false);
+    } catch (error) {
+      setError((error as Error).message);
+    } finally {
+      setAccountBusy(false);
+    }
+  }
+
+  async function logoutAccount() {
+    if (accountBusy) return;
+    setAccountBusy(true);
+    try {
+      await act("logout");
+      window.location.reload();
+    } catch (error) {
+      setError((error as Error).message);
+      setAccountBusy(false);
+    }
+  }
+
   async function submitReport() {
     if (!selected || !reason.trim()) return setError("Choose a message and enter a reason.");
     try {
@@ -496,9 +540,26 @@ export function GlobalChat() {
           </header>
           {menu && <div className={styles.options} aria-label="Chat options">
             <button onClick={() => { setDraft("/username "); setMenu(false); composer.current?.focus(); }}>Change name</button>
+            <button onClick={() => { setAccountOpen((value) => !value); setMenu(false); }}>Account {registered ? "· saved" : "· guest"}</button>
             <button onClick={() => { setRules(true); setMenu(false); }}>Player rules</button>
             <button onClick={() => { setReporting(true); setSelected(null); setMenu(false); }}>Report a message</button>
           </div>}
+          {accountOpen && <section className={styles.accountPanel} aria-label="Player account">
+            {registered ? <>
+              <strong>Saved account</strong>
+              <p>Signed in as <b>{name}</b>. Your name and chat history stay linked to this account.</p>
+              <button type="button" disabled={accountBusy} onClick={() => void logoutAccount()}>Log out</button>
+            </> : <>
+              <strong>{accountMode === "register" ? "Save this name" : "Log in"}</strong>
+              <p>{accountMode === "register" ? "Create an account to keep your username and chat identity across devices. Guest chat still works without an account." : "Log in to restore your saved username and chat identity."}</p>
+              <form onSubmit={submitAccount}>
+                <label>Username<input autoComplete="username" minLength={3} maxLength={20} required value={accountUsername} onChange={(event) => setAccountUsername(event.target.value)} /></label>
+                <label>Password<input type="password" autoComplete={accountMode === "register" ? "new-password" : "current-password"} minLength={10} maxLength={128} required value={accountPassword} onChange={(event) => setAccountPassword(event.target.value)} /></label>
+                <button className="primary" disabled={accountBusy || !accountUsername.trim() || accountPassword.length < 10}>{accountMode === "register" ? "Create account" : "Log in"}</button>
+              </form>
+              <button type="button" disabled={accountBusy} onClick={() => setAccountMode((mode) => mode === "register" ? "login" : "register")}>{accountMode === "register" ? "Already have an account? Log in" : "Need an account? Create one"}</button>
+            </>}
+          </section>}
           <div className={styles.roomPicker}>
             <label>Chat room <select aria-label="Chat room" value={activeRoom} onChange={(event) => selectRoom(event.target.value)}><option value="">Global Chat</option>{rooms.map((item) => <option key={item.id} value={item.id}>{item.name} ({item.count})</option>)}</select></label>
             <form onSubmit={createRoom}><input aria-label="New public room name" placeholder="Create a public room" maxLength={24} value={newRoom} onChange={(event) => setNewRoom(event.target.value)} /><button disabled={busy || !newRoom.trim()}>Create</button></form>
