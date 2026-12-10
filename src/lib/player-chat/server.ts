@@ -64,6 +64,29 @@ export function db() {
   return database;
 }
 
+function ensurePlayerRooms() {
+  db().exec(`
+    CREATE TABLE IF NOT EXISTS player_chat_rooms(
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      owner TEXT NOT NULL,
+      created INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS player_chat_room_messages(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      room TEXT NOT NULL,
+      user TEXT NOT NULL,
+      nonce TEXT NOT NULL,
+      name TEXT NOT NULL,
+      text TEXT NOT NULL,
+      created INTEGER NOT NULL,
+      UNIQUE(user, nonce)
+    );
+    CREATE INDEX IF NOT EXISTS player_chat_room_history
+      ON player_chat_room_messages(room, id DESC);
+  `);
+}
+
 export function getUser(id: string) {
   return db()
     .prepare("SELECT id,name,mute,ban FROM players WHERE id=?")
@@ -552,6 +575,7 @@ export function moderate(action: string, target: unknown, value: unknown) {
     )
       throw new Error("Note not found.");
   } else if (action === "clear-room" || action === "delete-room") {
+    ensurePlayerRooms();
     const roomId = typeof target === "string" ? target : "";
     const room = db()
       .prepare("SELECT id,name FROM player_chat_rooms WHERE id=?")
@@ -668,6 +692,7 @@ export function moderate(action: string, target: unknown, value: unknown) {
         .prepare("DELETE FROM player_notes WHERE id<=?")
         .run(Number(row.lastInsertRowid) - 1500);
     } else if (action === "purge-player") {
+      ensurePlayerRooms();
       auditTarget = player.name;
       const globalRows = db()
         .prepare("SELECT id FROM messages WHERE user=?")
