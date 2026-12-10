@@ -162,6 +162,22 @@ export function GlobalChat() {
           const removed = new Set<number>(JSON.parse(data));
           setMessages((items) => items.filter((item) => !removed.has(item.id)));
         });
+        stream.addEventListener("room-cleared", ({ data }) => {
+          if (activeRoom === data) {
+            setMessages([]);
+            setOlder(false);
+            setNote("A moderator cleared this room's message history.");
+          }
+        });
+        stream.addEventListener("room-deleted", ({ data }) => {
+          if (activeRoom === data) {
+            setActiveRoom("");
+            setMessages([]);
+            setOlder(true);
+            setNote("A moderator removed this room. You are back in Global Chat.");
+            void loadRooms().catch((error) => setError((error as Error).message));
+          }
+        });
         stream.addEventListener("restored", ({ data }) => {
           const item = JSON.parse(data) as PlayerMessage;
           if (item.id <= hiddenThrough.current) return;
