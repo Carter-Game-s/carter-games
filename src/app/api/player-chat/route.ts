@@ -4,7 +4,9 @@ import {
   getUser,
   history,
   isAdmin,
+  loginAccount,
   moderate,
+  registerAccount,
   post,
   rename,
   report,
@@ -114,6 +116,17 @@ export async function POST(request: Request) {
         moderate(data.action, data.target, data.value);
       return json(review());
     }
+    if (data.op === "logout")
+      return json({ ok: true }, 200, { "Set-Cookie": `${cookie}=; Path=/api/player-chat; HttpOnly; SameSite=Strict; Max-Age=0${request.headers.get("x-forwarded-proto") === "https" || new URL(request.url).protocol === "https:" ? "; Secure" : ""}` });
+    if (data.op === "login") {
+      if (!allowRequest("player-chat-login:" + ip, 8))
+        return json({ error: "Too many login attempts. Try again shortly." }, 429);
+      const account = loginAccount(data.username, data.password);
+      const secure = request.headers.get("x-forwarded-proto") === "https" || new URL(request.url).protocol === "https:";
+      return json({ name: account.name, registered: true }, 200, {
+        "Set-Cookie": `${cookie}=${account.id}; Path=/api/player-chat; HttpOnly; SameSite=Strict; Max-Age=31536000${secure ? "; Secure" : ""}`,
+      });
+    }
     const id = identity(request);
     const user = id ? getUser(id) : undefined;
     if (user && user.ban > Date.now())
@@ -130,9 +143,16 @@ export async function POST(request: Request) {
       const secure =
         request.headers.get("x-forwarded-proto") === "https" ||
         new URL(request.url).protocol === "https:";
-      return json({ name: active.name }, 200, {
+      return json({ name: active.name, registered: Boolean(active.isRegistered) }, 200, {
         "Set-Cookie": `${cookie}=${active.id}; Path=/api/player-chat; HttpOnly; SameSite=Strict; Max-Age=15552000${secure ? "; Secure" : ""}`,
       });
+    }
+    if (data.op === "register") {
+      if (!user) return json({ error: "Reconnect to Global Chat before creating an account." }, 403);
+      if (!allowRequest("player-chat-register:" + ip, 4))
+        return json({ error: "Too many account creation attempts. Try again later." }, 429);
+      const account = registerAccount(user.id, data.username, data.password);
+      return json({ name: account.name, registered: true });
     }
     if (!user) return json({ error: "Reconnect to Global Chat." }, 403);
     if (!allowRequest("player-chat:" + user.id, 24))
