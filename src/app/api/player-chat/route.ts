@@ -12,6 +12,7 @@ import {
   session,
   subscribe,
 } from "@/lib/player-chat/server";
+import { createRoom, listRooms, postRoomMessage, roomHistory } from "@/lib/player-chat/rooms";
 import { agreementVersion } from "@/lib/player-chat/rules";
 
 export const runtime = "nodejs";
@@ -22,7 +23,7 @@ function identity(request: Request) {
   return (
     request.headers
       .get("cookie")
-      ?.match(/(?:^|;\s*)player-chat-id=([a-f0-9-]{36})(?:;|$)/)?.[1] ?? ""
+      ?.match(/(?:^|;\\s*)player-chat-id=([a-f0-9-]{36})(?:;|$)/)?.[1] ?? ""
   );
 }
 
@@ -46,7 +47,21 @@ export async function GET(request: Request) {
   const user = getUser(identity(request));
   if (!user || user.ban > Date.now())
     return json({ error: "Player access is unavailable." }, 403);
-  const before = new URL(request.url).searchParams.get("before");
+  const params = new URL(request.url).searchParams;
+  if (params.get("rooms") === "1") return json({ rooms: listRooms() });
+  const room = params.get("room");
+  if (room !== null) {
+    if (!allowRequest("player-chat-room-history:" + user.id, 30))
+      return json({ error: "Slow down." }, 429);
+    try {
+      const before = params.get("before");
+      const cursor = before === null ? Number.MAX_SAFE_INTEGER : Number(before);
+      return json({ messages: roomHistory(room, cursor) });
+    } catch (error) {
+      return json({ error: (error as Error).message }, 400);
+    }
+  }
+  const before = params.get("before");
   if (before !== null) {
     if (!allowRequest("player-chat-history:" + user.id, 20))
       return json({ error: "Slow down." }, 429);
@@ -123,6 +138,8 @@ export async function POST(request: Request) {
     if (!allowRequest("player-chat:" + user.id, 24))
       return json({ error: "Slow down. Try again in a minute." }, 429);
     if (data.op === "send") post(user, data.text, data.nonce);
+    else if (data.op === "room-create") return json({ room: createRoom(user, data.name) });
+    else if (data.op === "room-send") postRoomMessage(user, data.room, data.text, data.nonce);
     else if (data.op === "name") {
       if (!allowRequest("player-chat-name:" + user.id, 5))
         return json({ error: "Too many name changes." }, 429);
