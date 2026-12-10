@@ -369,7 +369,6 @@ export function GlobalChat() {
             setNote(available.length ? `Public rooms: ${available.map((item) => item.name).join(", ")}` : "No public rooms yet. Create one with /create NAME.");
             break;
           }
-            break;
           case "create": {
             if (!value) throw new Error("Use /create ROOM NAME.");
             const created = await act("room-create", { name: value });
