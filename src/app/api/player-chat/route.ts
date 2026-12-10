@@ -117,7 +117,7 @@ export async function POST(request: Request) {
       }
       const action = typeof data.action === "string" ? data.action : "";
       const communityActions = ["hide", "resolve", "dismiss", "priority", "set-label", "clear-label", "warn", "note", "mute", "unmute", "clear-room"];
-      if (communityModerator && !communityActions.includes(action))
+      if (communityModerator && action && !communityActions.includes(action))
         return json({ error: "That action requires a full moderator." }, 403);
       if (action) moderate(action, data.target, data.value);
       return json({ ...review(), viewerRole: communityModerator ? "community_moderator" : "admin" });
