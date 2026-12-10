@@ -55,6 +55,8 @@ export function db() {
     CREATE TABLE IF NOT EXISTS player_warnings(user TEXT PRIMARY KEY, text TEXT NOT NULL, created INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS player_notes(id INTEGER PRIMARY KEY AUTOINCREMENT, user TEXT NOT NULL,
       text TEXT NOT NULL, created INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS player_labels(user TEXT PRIMARY KEY, label TEXT NOT NULL,
+      updated INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS site_policy(key TEXT PRIMARY KEY, text TEXT NOT NULL DEFAULT '',
       tone TEXT NOT NULL DEFAULT 'info', until INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS report_priority(id INTEGER PRIMARY KEY, level INTEGER NOT NULL);
@@ -62,6 +64,29 @@ export function db() {
       action TEXT NOT NULL, target TEXT NOT NULL, created INTEGER NOT NULL);
   `);
   return database;
+}
+
+function ensurePlayerRooms() {
+  db().exec(`
+    CREATE TABLE IF NOT EXISTS player_chat_rooms(
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      owner TEXT NOT NULL,
+      created INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS player_chat_room_messages(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      room TEXT NOT NULL,
+      user TEXT NOT NULL,
+      nonce TEXT NOT NULL,
+      name TEXT NOT NULL,
+      text TEXT NOT NULL,
+      created INTEGER NOT NULL,
+      UNIQUE(user, nonce)
+    );
+    CREATE INDEX IF NOT EXISTS player_chat_room_history
+      ON player_chat_room_messages(room, id DESC);
+  `);
 }
 
 export function getUser(id: string) {
@@ -480,6 +505,7 @@ function applySitePolicy(
 }
 
 export function review() {
+  ensurePlayerRooms();
   const asOf = Date.now();
   return {
     asOf,
@@ -495,9 +521,19 @@ export function review() {
       .get(asOf, asOf),
     players: db()
       .prepare(
-        "SELECT id,name,seen,mute,ban FROM players ORDER BY seen DESC LIMIT 100",
+        "SELECT players.id,players.name,players.seen,players.mute,players.ban,player_labels.label FROM players LEFT JOIN player_labels ON player_labels.user=players.id ORDER BY players.seen DESC LIMIT 300",
       )
       .all(),
+    playerStats: db()
+      .prepare(
+        `SELECT players.id,
+          (SELECT count(*) FROM messages WHERE messages.user=players.id) AS messages,
+          (SELECT count(*) FROM messages WHERE messages.user=players.id AND messages.created>?) AS recentMessages,
+          (SELECT count(*) FROM reports WHERE reports.user=players.id) AS reports,
+          (SELECT count(*) FROM player_chat_room_messages WHERE player_chat_room_messages.user=players.id) AS roomMessages
+         FROM players ORDER BY players.seen DESC LIMIT 300`,
+      )
+      .all(asOf - day * 7),
     notes: db()
       .prepare(
         "SELECT id,user,text,created FROM player_notes ORDER BY id DESC LIMIT 100",
@@ -551,6 +587,23 @@ export function moderate(action: string, target: unknown, value: unknown) {
         .changes
     )
       throw new Error("Note not found.");
+  } else if (action === "clear-room" || action === "delete-room") {
+    ensurePlayerRooms();
+    const roomId = typeof target === "string" ? target : "";
+    const room = db()
+      .prepare("SELECT id,name FROM player_chat_rooms WHERE id=?")
+      .get(roomId) as { id: string; name: string } | undefined;
+    if (!room) throw new Error("Room not found.");
+    if (action === "clear-room") {
+      db().prepare("DELETE FROM player_chat_room_messages WHERE room=?").run(room.id);
+      broadcast("room-cleared", room.id);
+      auditTarget = `${room.name} · messages cleared`;
+    } else {
+      db().prepare("DELETE FROM player_chat_room_messages WHERE room=?").run(room.id);
+      db().prepare("DELETE FROM player_chat_rooms WHERE id=?").run(room.id);
+      broadcast("room-deleted", room.id);
+      auditTarget = `${room.name} · room deleted`;
+    }
   } else if (action === "announce") {
     post(
       { id: "system", name: "System", mute: 0, ban: 0 },
@@ -631,7 +684,16 @@ export function moderate(action: string, target: unknown, value: unknown) {
     const player = typeof target === "string" ? getUser(target) : undefined;
     if (!player) throw new Error("Player not found.");
     if (action === "reset-name") rename(player, "reset");
-    else if (action === "warn") {
+    else if (action === "set-label") {
+      const label = clean(value, 32);
+      if (label.length < 2) throw new Error("Use at least 2 characters for a saved player label.");
+      db().prepare("INSERT INTO player_labels(user,label,updated) VALUES(?,?,?) ON CONFLICT(user) DO UPDATE SET label=excluded.label,updated=excluded.updated")
+        .run(player.id, label, now);
+      auditTarget = player.name + " · label: " + label;
+    } else if (action === "clear-label") {
+      db().prepare("DELETE FROM player_labels WHERE user=?").run(player.id);
+      auditTarget = player.name + " · saved label cleared";
+    } else if (action === "warn") {
       const warning = clean(value, 250);
       db()
         .prepare(
@@ -651,6 +713,18 @@ export function moderate(action: string, target: unknown, value: unknown) {
       db()
         .prepare("DELETE FROM player_notes WHERE id<=?")
         .run(Number(row.lastInsertRowid) - 1500);
+    } else if (action === "purge-player") {
+      ensurePlayerRooms();
+      auditTarget = player.name;
+      const globalRows = db()
+        .prepare("SELECT id FROM messages WHERE user=?")
+        .all(player.id) as Array<{ id: number }>;
+      db().prepare("UPDATE room_controls SET pinned=NULL WHERE pinned IN (SELECT id FROM messages WHERE user=?)").run(player.id);
+      db().prepare("DELETE FROM messages WHERE user=?").run(player.id);
+      db().prepare("DELETE FROM hidden_messages WHERE id NOT IN (SELECT id FROM messages)").run();
+      db().prepare("DELETE FROM player_chat_room_messages WHERE user=?").run(player.id);
+      broadcast("purged", globalRows.map((row) => row.id));
+      broadcast("room", roomControls());
     } else if (action === "hide-player") {
       const rows = db()
         .prepare(

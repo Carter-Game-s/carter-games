@@ -394,3 +394,59 @@
 .roomPicker form button {
   flex: 0 0 auto;
 }
+
+
+/* Chat quality-of-life controls */
+.messageSearch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--chat-border, rgba(255,255,255,.08));
+  color: var(--muted, #9298a5);
+}
+.messageSearch input {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  outline: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+}
+.messageSearch button,
+.messageActions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  padding: 5px;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.messageSearch button:hover,
+.messageActions button:hover {
+  background: rgba(255,255,255,.09);
+  color: #fff;
+}
+.messageActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+.messageHead {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.composeMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  grid-column: 1 / -1;
+  color: var(--muted, #9298a5);
+  font-size: 11px;
+}
