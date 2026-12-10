@@ -505,6 +505,7 @@ function applySitePolicy(
 }
 
 export function review() {
+  ensurePlayerRooms();
   const asOf = Date.now();
   return {
     asOf,
