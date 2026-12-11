@@ -1,3 +1,4 @@
+import { moderatorPermissionSchema } from "./moderator-permissions";
 import {
   nameHistorySchema,
   rememberName,
@@ -122,6 +123,7 @@ export function db() {
     ${relationshipSchema}
     ${moderationCaseSchema}
     ${nameHistorySchema}
+    ${moderatorPermissionSchema}
     COMMIT;
   `);
   } catch (error) {

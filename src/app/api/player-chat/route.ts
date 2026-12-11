@@ -1,4 +1,11 @@
 import {
+  moderatorPermissions,
+  permissionRoster,
+  permissionProfile,
+  changeModeratorPermission,
+} from "@/lib/player-chat/moderator-permissions";
+import { permissionForModeratorAction } from "@/lib/player-chat/moderator-permission-types";
+import {
   listCases,
   caseDetail,
   createCase,
@@ -89,6 +96,8 @@ export async function GET(request: Request) {
   const site = request.headers.get("sec-fetch-site");
   if (site && site !== "same-origin")
     return json({ error: "Same-origin access required." }, 403);
+  if (new URL(request.url).searchParams.get("capability-health") === "1")
+    return json({ protocol: "moderator-capabilities-v1" });
   const user = authenticatedPlayer(request);
   if (!user || user.ban > Date.now())
     return json({ error: "Player access is unavailable." }, 403);
@@ -193,21 +202,22 @@ export async function POST(request: Request) {
         return json({ error: "Moderator authorization required." }, 403);
       }
       const action = typeof data.action === "string" ? data.action : "";
-      const communityActions = [
-        "hide",
-        "resolve",
-        "dismiss",
-        "priority",
-        "set-label",
-        "clear-label",
-        "warn",
-        "note",
-        "mute",
-        "unmute",
-        "clear-room",
-      ];
-      if (communityModerator && action && !communityActions.includes(action))
-        return json({ error: "That action requires a full moderator." }, 403);
+      const permissions = communityModerator
+        ? moderatorPermissions(moderator!.id)
+        : [];
+      if (communityModerator && !permissions.includes("dashboard"))
+        return json(
+          { error: "Your moderator dashboard permission is restricted." },
+          403,
+        );
+      if (communityModerator && action) {
+        const required = permissionForModeratorAction(action);
+        if (!required || !permissions.includes(required))
+          return json(
+            { error: "Your moderator permissions do not allow this action." },
+            403,
+          );
+      }
       if (
         communityModerator &&
         action === "clear-room" &&
@@ -234,6 +244,12 @@ export async function POST(request: Request) {
           },
           403,
         );
+      if (action === "moderator-permission-roster")
+        return json(permissionRoster(request, data.value));
+      if (action === "moderator-permission-profile")
+        return json(permissionProfile(request, data.target));
+      if (action === "moderator-permission-set")
+        return json(changeModeratorPermission(request, data.value));
       if (action.startsWith("case-")) {
         if (!fullAdmin)
           return json(
@@ -345,6 +361,7 @@ export async function POST(request: Request) {
       return json({
         ...review(fullAdmin),
         viewerRole: communityModerator ? "community_moderator" : "admin",
+        viewerPermissions: fullAdmin ? ["*"] : permissions,
       });
     }
     if (data.op === "logout") {
