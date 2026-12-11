@@ -1,4 +1,11 @@
 import {
+  relationshipGraph,
+  relationshipSearch,
+  relationshipDetail,
+  createRelationship,
+  reviewRelationship,
+} from "@/lib/player-chat/relationships";
+import {
   assertCommunityAction,
   issueRestriction,
   revokeRestriction,
@@ -213,6 +220,26 @@ export async function POST(request: Request) {
           },
           403,
         );
+      if (action.startsWith("relationship-")) {
+        if (!fullAdmin)
+          return json(
+            { error: "Full administrator authorization required." },
+            403,
+          );
+        if (!allowRequest("relationship-admin:" + actor, 60))
+          return json({ error: "Slow down." }, 429);
+        if (action === "relationship-graph")
+          return json({ graph: relationshipGraph(request, data.value ?? {}) });
+        if (action === "relationship-search")
+          return json({ accounts: relationshipSearch(request, data.value) });
+        if (action === "relationship-detail")
+          return json({ detail: relationshipDetail(request, data.target) });
+        if (action === "relationship-create")
+          return json({ detail: createRelationship(request, data.value) });
+        if (action === "relationship-review")
+          return json({ detail: reviewRelationship(request, data.value) });
+        return json({ error: "Unknown relationship action." }, 400);
+      }
       if (action === "room-inspect")
         return json({
           ...review(true),

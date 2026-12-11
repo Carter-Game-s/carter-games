@@ -1,3 +1,4 @@
+import { relationshipSchema } from "./relationship-schema";
 import { assertRoomAccess } from "./rooms";
 import { communityRoomSchema } from "./room-schema";
 import { communityMessage, enforceMessageBudget } from "./message-policy";
@@ -112,6 +113,7 @@ export function db() {
     CREATE TABLE IF NOT EXISTS moderation(id INTEGER PRIMARY KEY AUTOINCREMENT,
       action TEXT NOT NULL, target TEXT NOT NULL, created INTEGER NOT NULL);
     ${communityRoomSchema}
+    ${relationshipSchema}
     COMMIT;
   `);
   } catch (error) {
@@ -158,7 +160,9 @@ export function session(id: string) {
       AND id NOT IN (SELECT user FROM reports WHERE resolved=0)
       AND id NOT IN (SELECT user FROM player_accounts)
       AND id NOT IN (SELECT owner FROM player_chat_rooms)
-      AND id NOT IN (SELECT user FROM community_room_members)`,
+      AND id NOT IN (SELECT user FROM community_room_members)
+      AND id NOT IN (SELECT first FROM community_relationships)
+      AND id NOT IN (SELECT second FROM community_relationships)`,
       )
       .run(now - day * 180, now, now);
   }
@@ -183,6 +187,11 @@ export function session(id: string) {
   db()
     .prepare("INSERT INTO players(id,name,seen) VALUES(?,?,?)")
     .run(created.id, created.name, now);
+  db()
+    .prepare(
+      "INSERT OR IGNORE INTO community_identity(user,created) VALUES(?,?)",
+    )
+    .run(created.id, now);
   return created;
 }
 
