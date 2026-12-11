@@ -1,4 +1,8 @@
 import {
+  administrativeRooms,
+  administrativeAudit,
+} from "@/lib/player-chat/admin-workspace";
+import {
   relationshipGraph,
   relationshipSearch,
   relationshipDetail,
@@ -220,6 +224,45 @@ export async function POST(request: Request) {
           },
           403,
         );
+      if (action === "admin-room-inspect" || action === "admin-room-action") {
+        if (!fullAdmin)
+          return json(
+            { error: "Full administrator authorization required." },
+            403,
+          );
+        if (!allowRequest("community-room-admin:" + actor, 60))
+          return json({ error: "Slow down." }, 429);
+        if (action === "admin-room-inspect")
+          return json({
+            info: roomInfo({ id: actor, platformAdmin: true }, data.target),
+          });
+        const settings =
+          data.value && typeof data.value === "object"
+            ? (data.value as Record<string, unknown>)
+            : {};
+        return json({
+          info: manageRoom(
+            { id: actor, platformAdmin: true },
+            data.target,
+            settings.action,
+            settings.settings,
+          ),
+        });
+      }
+      if (action === "admin-rooms" || action === "admin-audit") {
+        if (!fullAdmin)
+          return json(
+            { error: "Full administrator authorization required." },
+            403,
+          );
+        if (!allowRequest("community-workspace:" + actor, 60))
+          return json({ error: "Slow down." }, 429);
+        return json(
+          action === "admin-rooms"
+            ? administrativeRooms(request, data.value)
+            : administrativeAudit(request, data.value),
+        );
+      }
       if (action.startsWith("relationship-")) {
         if (!fullAdmin)
           return json(
