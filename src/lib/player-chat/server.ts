@@ -1,3 +1,8 @@
+import {
+  nameHistorySchema,
+  rememberName,
+  nameHistoryRetention,
+} from "./name-history";
 import { moderationCaseSchema } from "./case-schema";
 import { relationshipSchema } from "./relationship-schema";
 import { assertRoomAccess } from "./rooms";
@@ -116,6 +121,7 @@ export function db() {
     ${communityRoomSchema}
     ${relationshipSchema}
     ${moderationCaseSchema}
+    ${nameHistorySchema}
     COMMIT;
   `);
   } catch (error) {
@@ -143,11 +149,12 @@ export function getUser(id: string) {
 
 function anonymousName(exclude = "") {
   const query = db().prepare(
-    "SELECT 1 FROM players WHERE name=? COLLATE NOCASE",
+    "SELECT 1 FROM players WHERE name=? COLLATE NOCASE UNION ALL SELECT 1 FROM player_accounts WHERE username=? COLLATE NOCASE LIMIT 1",
   );
   for (let i = 0; i < 35; i++) {
     const candidate = "Anonymous" + randomInt(1000, i < 20 ? 10000 : 10000000);
-    if (candidate !== exclude && !query.get(candidate)) return candidate;
+    if (candidate !== exclude && !query.get(candidate, candidate))
+      return candidate;
   }
   throw new Error("Could not assign a name. Try again.");
 }
@@ -156,6 +163,9 @@ export function session(id: string) {
   const now = Date.now();
   if (now >= nextCleanup) {
     nextCleanup = now + day;
+    db()
+      .prepare("DELETE FROM community_name_history WHERE changed<?")
+      .run(now - nameHistoryRetention);
     db()
       .prepare(
         `DELETE FROM players WHERE seen<? AND mute<? AND ban<?
@@ -236,18 +246,45 @@ export function registerAccount(
     throw new Error("That username is already in use.");
   const salt = randomBytes(16);
   const passwordHash = scryptSync(password as string, salt, 64);
-  db()
-    .prepare(
-      "INSERT INTO player_accounts(user,username,salt,password_hash) VALUES(?,?,?,?)",
+  const now = Date.now();
+  db().exec("BEGIN IMMEDIATE");
+  try {
+    if (
+      db()
+        .prepare(
+          "SELECT 1 FROM player_accounts WHERE username=? COLLATE NOCASE",
+        )
+        .get(name)
     )
-    .run(userId, name, salt.toString("hex"), passwordHash.toString("hex"));
-  db()
-    .prepare("UPDATE players SET name=?,seen=? WHERE id=?")
-    .run(name, Date.now(), userId);
+      throw new Error("That username is already in use.");
+    db()
+      .prepare(
+        "INSERT INTO player_accounts(user,username,salt,password_hash) VALUES(?,?,?,?)",
+      )
+      .run(userId, name, salt.toString("hex"), passwordHash.toString("hex"));
+    if (user.name !== name) rememberName(userId, user.name, now);
+    db()
+      .prepare("UPDATE players SET name=?,seen=? WHERE id=?")
+      .run(name, now, userId);
+    db().exec("COMMIT");
+  } catch (error) {
+    db().exec("ROLLBACK");
+    throw error;
+  }
   for (const listener of listeners)
-    if (listener.user === userId) listener.send("name", name);
+    if (listener.user === userId) {
+      listener.send("name", name);
+      listener.send("account", { registered: true, loginName: name });
+    }
   if (user.name !== name) broadcast("renamed", { from: user.name, to: name });
   return getUser(userId)!;
+}
+
+export function savedLoginName(user: string) {
+  return (
+    (db().prepare("SELECT username FROM player_accounts WHERE user=?").get(user)
+      ?.username as string | undefined) ?? null
+  );
 }
 
 export function loginAccount(username: unknown, password: unknown) {
@@ -544,8 +581,10 @@ const unsafeName =
   /(?:admin|moderator|system|staff|owner|official|support|getmoremath|nigg|fuck|shit|bitch|cunt)/i;
 export function rename(user: User, requested: unknown) {
   if (typeof requested !== "string") throw new Error("Enter a display name.");
+  const current = getUser(user.id);
+  if (!current) throw new Error("Reconnect to community chat.");
   const reset = requested.toLowerCase() === "reset";
-  const name = reset ? anonymousName(user.name) : requested;
+  const name = reset ? anonymousName(current.name) : requested;
   if (!/^[a-z0-9_-]{1,20}$/i.test(name))
     throw new Error("Use up to 20 letters, numbers, underscores or hyphens.");
   if (
@@ -553,20 +592,37 @@ export function rename(user: User, requested: unknown) {
     (unsafeName.test(name.replace(/[_-]/g, "")) || /^anonymous/i.test(name))
   )
     throw new Error("That name is reserved or inappropriate.");
-  if (
-    name.toLowerCase() !== user.name.toLowerCase() &&
-    db().prepare("SELECT 1 FROM players WHERE name=?").get(name)
-  )
-    throw new Error("That display name is already in use.");
-  db().prepare("UPDATE players SET name=? WHERE id=?").run(name, user.id);
-  db()
-    .prepare(
-      "UPDATE player_accounts SET username=?,moderator_name=CASE WHEN role='community_moderator' THEN ? ELSE moderator_name END WHERE user=?",
+  const now = Date.now();
+  db().exec("BEGIN IMMEDIATE");
+  try {
+    if (
+      db()
+        .prepare(
+          "SELECT 1 FROM players WHERE name=? COLLATE NOCASE AND id<>? UNION ALL SELECT 1 FROM player_accounts WHERE username=? COLLATE NOCASE AND user<>? LIMIT 1",
+        )
+        .get(name, user.id, name, user.id)
     )
-    .run(name, name, user.id);
+      throw new Error(
+        "That display name is already in use or reserved by an account.",
+      );
+    if (name !== current.name) rememberName(user.id, current.name, now);
+    db()
+      .prepare("UPDATE players SET name=?,seen=? WHERE id=?")
+      .run(name, now, user.id);
+    db()
+      .prepare(
+        "UPDATE player_accounts SET moderator_name=CASE WHEN role='community_moderator' THEN ? ELSE moderator_name END WHERE user=?",
+      )
+      .run(name, user.id);
+    db().exec("COMMIT");
+  } catch (error) {
+    db().exec("ROLLBACK");
+    throw error;
+  }
   for (const listener of listeners)
     if (listener.user === user.id) listener.send("name", name);
-  if (name !== user.name) broadcast("renamed", { from: user.name, to: name });
+  if (name !== current.name)
+    broadcast("renamed", { from: current.name, to: name });
   return name;
 }
 
@@ -867,7 +923,7 @@ export function moderate(action: string, target: unknown, value: unknown) {
       )
       .run(
         value,
-        value === "community_moderator" ? account.username : null,
+        value === "community_moderator" ? player.name : null,
         player.id,
       );
     auditTarget =

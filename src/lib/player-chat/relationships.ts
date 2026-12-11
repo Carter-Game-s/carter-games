@@ -1,3 +1,4 @@
+import { recentNames, nameHistoryRetention } from "./name-history";
 import { randomUUID } from "node:crypto";
 import { db, isAdmin } from "./server";
 import { authenticatedPlayer } from "./auth";
@@ -100,7 +101,10 @@ function accounts(ids: string[]): RelationshipAccount[] {
     FROM players p LEFT JOIN community_identity i ON i.user=p.id
     WHERE p.id IN (${ids.map(() => "?").join(",")})`,
     )
-    .all(now, now, now, now, ...ids) as RelationshipAccount[];
+    .all(now, now, now, now, ...ids) as Omit<
+    RelationshipAccount,
+    "previousNames"
+  >[];
 }
 function transaction<T>(work: () => T): T {
   db().exec("BEGIN IMMEDIATE");
@@ -188,9 +192,10 @@ export function relationshipSearch(request: Request, value: unknown) {
   const rows = db()
     .prepare(
       `SELECT id FROM players WHERE name LIKE ? ESCAPE '\\' COLLATE NOCASE
-    UNION SELECT id FROM players WHERE id LIKE ? ESCAPE '\\' LIMIT 20`,
+    UNION SELECT id FROM players WHERE id LIKE ? ESCAPE '\\'
+    UNION SELECT user AS id FROM community_name_history WHERE name LIKE ? ESCAPE '\\' COLLATE NOCASE AND changed>? LIMIT 20`,
     )
-    .all(prefix, prefix);
+    .all(prefix, prefix, prefix, Date.now() - nameHistoryRetention);
   record(
     actor,
     "relationships-search",
@@ -198,7 +203,34 @@ export function relationshipSearch(request: Request, value: unknown) {
     "Restricted account search",
     { count: rows.length },
   );
-  return accounts(rows.map((r) => String(r.id)));
+  const selected = accounts(rows.map((r) => String(r.id)));
+  const names = recentNames(selected.map((r) => r.id));
+  return selected.map((account) => ({
+    ...account,
+    previousNames: names
+      .filter((n) => n.user === account.id)
+      .map((n) => ({ name: n.name, changed: n.changed })),
+  }));
+}
+export function relationshipAccount(request: Request, id: unknown) {
+  const actor = reviewer(request);
+  const user = text(id, 36, 36, "Account ID");
+  const account = accounts([user])[0];
+  if (!account) throw new Error("Account not found.");
+  record(
+    actor,
+    "relationship-profile-view",
+    user,
+    "Authorized display-name history review",
+    {},
+  );
+  return {
+    ...account,
+    previousNames: recentNames([user]).map((n) => ({
+      name: n.name,
+      changed: n.changed,
+    })),
+  };
 }
 export function relationshipDetail(
   request: Request,

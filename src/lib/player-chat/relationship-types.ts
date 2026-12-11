@@ -39,6 +39,7 @@ export type RelationshipAccount = {
   sanctions: number;
   warning: number;
   cases?: number;
+  previousNames?: { name: string; changed: number }[];
 };
 export type RelationshipGraph = {
   edges: Relationship[];

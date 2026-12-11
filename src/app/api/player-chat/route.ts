@@ -12,6 +12,7 @@ import {
 } from "@/lib/player-chat/admin-workspace";
 import {
   relationshipGraph,
+  relationshipAccount,
   relationshipSearch,
   relationshipDetail,
   createRelationship,
@@ -38,6 +39,7 @@ import {
   isAdmin,
   isCommunityModerator,
   loginAccount,
+  savedLoginName,
   moderate,
   registerAccount,
   post,
@@ -303,6 +305,8 @@ export async function POST(request: Request) {
           return json({ error: "Slow down." }, 429);
         if (action === "relationship-graph")
           return json({ graph: relationshipGraph(request, data.value ?? {}) });
+        if (action === "relationship-account")
+          return json({ account: relationshipAccount(request, data.target) });
         if (action === "relationship-search")
           return json({ accounts: relationshipSearch(request, data.value) });
         if (action === "relationship-detail")
@@ -361,9 +365,17 @@ export async function POST(request: Request) {
       const secure =
         request.headers.get("x-forwarded-proto") === "https" ||
         new URL(request.url).protocol === "https:";
-      return json({ name: account.name, registered: true }, 200, {
-        "Set-Cookie": `${cookie}=${issueSession(account.id)}; Path=/api/player-chat; HttpOnly; SameSite=Strict; Max-Age=31536000${secure ? "; Secure" : ""}`,
-      });
+      return json(
+        {
+          name: account.name,
+          registered: true,
+          loginName: savedLoginName(account.id),
+        },
+        200,
+        {
+          "Set-Cookie": `${cookie}=${issueSession(account.id)}; Path=/api/player-chat; HttpOnly; SameSite=Strict; Max-Age=31536000${secure ? "; Secure" : ""}`,
+        },
+      );
     }
     const user = authenticatedPlayer(request);
     if (user && user.ban > Date.now())
@@ -385,6 +397,7 @@ export async function POST(request: Request) {
         {
           name: active.name,
           registered: Boolean(active.isRegistered),
+          loginName: active.isRegistered ? savedLoginName(active.id) : null,
           legacyExpired:
             !user &&
             /(?:^|;\s*)player-chat-id=[a-f0-9-]{36}(?:;|$)/.test(
@@ -408,8 +421,13 @@ export async function POST(request: Request) {
           { error: "Too many account creation attempts. Try again later." },
           429,
         );
+      assertCommunityAction(user, "access", "*");
       const account = registerAccount(user.id, data.username, data.password);
-      return json({ name: account.name, registered: true });
+      return json({
+        name: account.name,
+        registered: true,
+        loginName: savedLoginName(account.id),
+      });
     }
     if (!user) return json({ error: "Reconnect to Global Chat." }, 403);
     assertCommunityAction(
