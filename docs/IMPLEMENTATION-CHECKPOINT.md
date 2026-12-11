@@ -1,17 +1,19 @@
 # Carter Games community overhaul — resume checkpoint
 
-Updated December 10, 2026. Preserve current design, all production data/secrets, existing services and rollback releases. Continue implementation; the overall task is not complete.
+Updated December 11, 2026. Preserve current design, all production data/secrets, existing services and rollback releases. Continue implementation; the overall task is not complete.
 
-## Current verified production before the room rollout
+## Current verified production
 
-- master and production: 9d3c7efeba2bcabde5eb7f7d92e4ba9285a794bf.
-- Active release: /opt/carter-games-production/releases/9d3c7efeba2b.dZT5md.
+- master and production: c31dbb25e9a7ff6406f323d6966e46661c09fc42.
+- Active release: /opt/carter-games-production/releases/c31dbb25e9a7.j9dm1m.
 - Earlier critical release: e54131b7ed85087e3adab0dfefb57918a6539bbe.
 - GitHub runs 48654003930 and 48656735744 passed.
 - Production idle chat: zero requests/connections before activation. Initial JS 232047→225969 bytes. After activation 233234 bytes. No broad page-speed improvement claim.
 - Real Cookie Clicker save/input/reload and native/packed 2048 input/reload passed desktop/mobile after both releases.
 
-## Room release ready for commit/deployment
+## Room release deployed and verified
+
+Source commits 99ddbfd and c31dbb2 deployed. Migration/quick_check ran before activation. COMMUNITY_PRIVATE_ROOMS=1 is enabled after establishing c31 as the minimum safe rollback floor. Live private-only desktop/mobile multi-session tests passed discovery/access denial, fragment invite, actual exchange, mute/revoke, moderator assignment, ban revocation, archive/delete, keyboard/landscape bounds. No destructive global tests ran against production. GitHub runs 48672078657 and 48672882114 passed.
 
 Implemented public/private/invite-only access checks, persistent membership, owner/moderator roles, individual room grants, member limits, descriptions/categories/icons/rules, discovery/filtering/favorites/recent/unread preferences, isolated room subscriptions, invitations (hashed; expiry/use/revocation; fragment URLs), transfer/archive/soft deletion, scoped mute/ban/kick/pause/slow actions, independent revocation, reports with preserved evidence and reporter privacy, report review, pin/delete actions and room audit history. Global platform restrictions remain authoritative.
 
@@ -68,4 +70,14 @@ Validation:
 
 ## Explicit limitations
 
-Alternate-account relationship graph, relationship review records, case workspace, expanded global role system, full unified warnings/appeals and dashboard redesign are NOT implemented yet. Room foundation is substantial but does not include every requested feature (room warnings, bulk actions, full message reply/mention semantics, all notification workflows, etc.). Do not report the entire overhaul complete.
+Relationship backend b6493c5 and the interactive graph workspace are implemented and staging-verified (desktop/mobile); deployment/hosted CI pending for the UI commit. Case workspace, expanded global role system, full unified warnings/appeals and broader dashboard sections are NOT implemented yet. Room foundation is substantial but does not include every requested feature (room warnings, bulk actions, full message reply/mention semantics, all notification workflows, etc.). Do not report the entire overhaul complete.
+
+## Relationship release staging checkpoint — December 11
+
+- Backend committed/pushed b6493c5; hosted run 48783577659 passed. UI commit follows this checkpoint.
+- Full suite 212 tests / 39 files passed, including nine relationship regressions. Final lint/types/build passed.
+- /tmp/carter-graph-browser-final.log: real desktop/mobile creation, pending→suspected→confirmed→dismissed, persistent four-entry history, stale-edit rejection, outsider denial, actual SVG rendering, zoom/keyboard pan/fullscreen and unsupported-fullscreen feedback, no horizontal overflow passed. Test selector issues were fixed; no genuine application errors suppressed.
+- /tmp/carter-graph-backup-path identifies a private verified backup and migrated clone; all 27 prior tables remained unchanged. Do not print or commit private backup/config contents.
+- Production is still c31 until this release is deployed. Run hosted validation before updater; verify exact active SHA and public routing/denials afterward. Do not seed relationship demo records in production.
+- Next feature: expand the actual administrator room workspace and audited paginated moderation activity; then cases, report workflows, appeals and platform capability delegation. The graph remains full-administrator-only until delegation is explicitly implemented/tested.
+- Fix permanent account login-name/display-name separation and retain bounded actual name history. Existing rename currently changes login username; do not invent old names/dates.

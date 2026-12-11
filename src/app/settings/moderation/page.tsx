@@ -1,4 +1,9 @@
 "use client";
+import dynamic from "next/dynamic";
+const RelationshipWorkspace = dynamic(
+  () => import("@/components/player/relationship-workspace"),
+  { loading: () => <p role="status">Loading relationship workspace…</p> },
+);
 import { EmergencyControls } from "@/components/player/emergency-controls";
 import type { CommunityState } from "@/lib/player-chat/policy-types";
 import { useState, type FormEvent, type ReactNode } from "react";
@@ -78,6 +83,7 @@ const tabs = [
   ["Site", Globe],
   ["Activity", Activity],
   ["Community", ShieldCheck],
+  ["Relationships", Users],
 ] as const;
 type Tab = (typeof tabs)[number][0];
 const time = new Intl.DateTimeFormat("en-US", {
@@ -244,7 +250,7 @@ export default function ModerationPage() {
               <ShieldCheck aria-hidden="true" />
             </span>
             <div>
-              <h1>Global Chat moderation</h1>
+              <h1>Community moderation</h1>
               <p>
                 Manage the room, review reports, and take action on player
                 activity.
@@ -336,7 +342,9 @@ export default function ModerationPage() {
               .filter(
                 ([name]) =>
                   overview.viewerRole !== "community_moderator" ||
-                  !["Site", "Room", "Community"].includes(name),
+                  !["Site", "Room", "Community", "Relationships"].includes(
+                    name,
+                  ),
               )
               .map(([name, Icon]) => (
                 <button
@@ -356,7 +364,7 @@ export default function ModerationPage() {
           <section className={styles.section} aria-label={tab}>
             <div className={styles.row}>
               <h2>{tab}</h2>
-              {tab !== "Room" && tab !== "Site" && (
+              {tab !== "Room" && tab !== "Site" && tab !== "Relationships" && (
                 <div className={styles.actions}>
                   <input
                     aria-label={`Search ${tab.toLowerCase()}`}
@@ -1032,6 +1040,10 @@ export default function ModerationPage() {
                     )}
                   </Card>
                 </div>
+              )}
+            {tab === "Relationships" &&
+              overview.viewerRole !== "community_moderator" && (
+                <RelationshipWorkspace moderatorKey={key} />
               )}
             {tab === "Activity" && (
               <>
