@@ -12,6 +12,14 @@ const CaseWorkspace = dynamic(
   () => import("@/components/player/case-workspace"),
   { loading: () => <p role="status">Loading case workspace…</p> },
 );
+const ModeratorPermissionWorkspace = dynamic(
+  () => import("@/components/player/moderator-permission-workspace"),
+  { loading: () => <p role="status">Loading moderator permissions…</p> },
+);
+import {
+  moderatorCapabilities,
+  permissionForModeratorAction,
+} from "@/lib/player-chat/moderator-permission-types";
 import { EmergencyControls } from "@/components/player/emergency-controls";
 import type { CommunityState } from "@/lib/player-chat/policy-types";
 import {
@@ -52,6 +60,7 @@ type Overview = {
   community?: CommunityState;
   publicRooms?: { id: string; name: string }[];
   viewerRole?: "admin" | "community_moderator";
+  viewerPermissions?: string[];
   totals?: { openReports: number; restrictedPlayers: number };
   online: number;
   room: RoomControls;
@@ -100,6 +109,7 @@ const tabs = [
   ["Rooms", Radio],
   ["Audit Logs", Activity],
   ["Cases", ShieldCheck],
+  ["Permissions", ShieldCheck],
 ] as const;
 type Tab = (typeof tabs)[number][0];
 const time = new Intl.DateTimeFormat("en-US", {
@@ -228,6 +238,17 @@ export default function ModerationPage() {
     selectPlayer(id);
     choose("Players");
   }
+  function canAction(action: string) {
+    if (overview?.viewerRole !== "community_moderator") return true;
+    const cap = permissionForModeratorAction(action);
+    return (
+      !!cap &&
+      (
+        overview.viewerPermissions ??
+        moderatorCapabilities.map(([value]) => value)
+      ).includes(cap)
+    );
+  }
   const button = (
     label: string,
     action: string,
@@ -237,7 +258,12 @@ export default function ModerationPage() {
   ) => (
     <button
       type="button"
-      disabled={busy}
+      disabled={busy || !canAction(action)}
+      title={
+        canAction(action)
+          ? undefined
+          : "Your moderator permissions do not allow this action."
+      }
       onClick={() => {
         if (!confirmText || window.confirm(confirmText))
           void request(action, target, value, label + " applied.");
@@ -377,6 +403,7 @@ export default function ModerationPage() {
                     "Rooms",
                     "Audit Logs",
                     "Cases",
+                    "Permissions",
                   ].includes(name),
               )
               .map(([name, Icon]) => (
@@ -402,7 +429,8 @@ export default function ModerationPage() {
                 tab !== "Relationships" &&
                 tab !== "Rooms" &&
                 tab !== "Audit Logs" &&
-                tab !== "Cases" && (
+                tab !== "Cases" &&
+                tab !== "Permissions" && (
                   <div className={styles.actions}>
                     <input
                       aria-label={`Search ${tab.toLowerCase()}`}
@@ -649,7 +677,7 @@ export default function ModerationPage() {
                         className={styles.labelForm}
                         onSubmit={(e) => {
                           e.preventDefault();
-                          if (labelDraft.trim())
+                          if (labelDraft.trim() && canAction("set-label"))
                             void request(
                               "set-label",
                               chosen.id,
@@ -667,13 +695,19 @@ export default function ModerationPage() {
                             onChange={(e) => setLabelDraft(e.target.value)}
                           />
                         </label>
-                        <button disabled={busy || labelDraft.trim().length < 2}>
+                        <button
+                          disabled={
+                            busy ||
+                            !canAction("set-label") ||
+                            labelDraft.trim().length < 2
+                          }
+                        >
                           Save label
                         </button>
                         {chosen.label && (
                           <button
                             type="button"
-                            disabled={busy}
+                            disabled={busy || !canAction("clear-label")}
                             onClick={() => {
                               setLabelDraft("");
                               void request(
@@ -737,7 +771,9 @@ export default function ModerationPage() {
                       actions={
                         <>
                           <button
-                            disabled={busy || !privateText.trim()}
+                            disabled={
+                              busy || !canAction("warn") || !privateText.trim()
+                            }
                             onClick={() =>
                               void request(
                                 "warn",
@@ -750,7 +786,9 @@ export default function ModerationPage() {
                             Send private warning
                           </button>
                           <button
-                            disabled={busy || !privateText.trim()}
+                            disabled={
+                              busy || !canAction("note") || !privateText.trim()
+                            }
                             onClick={() =>
                               void request(
                                 "note",
@@ -1100,6 +1138,10 @@ export default function ModerationPage() {
             {tab === "Cases" &&
               overview.viewerRole !== "community_moderator" && (
                 <CaseWorkspace moderatorKey={key} initialCaseId={caseId} />
+              )}
+            {tab === "Permissions" &&
+              overview.viewerRole !== "community_moderator" && (
+                <ModeratorPermissionWorkspace moderatorKey={key} />
               )}
             {tab === "Activity" && (
               <>
