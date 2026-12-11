@@ -4,8 +4,8 @@ Updated December 11, 2026. Preserve current design, all production data/secrets,
 
 ## Current verified production
 
-- Production: 5469bdfb2a1338f22d3bd437b4cd9a1fce017260; check master for newer source-only milestones.
-- Active release: /opt/carter-games-production/releases/5469bdfb2a13.6ypkmo.
+- Production: 85beef07c284311c7956c4ebcd2e41b9952ff60b; check master for newer source-only milestones.
+- Active release: /opt/carter-games-production/releases/85beef07c284.ovXVt1.
 - Earlier critical release: e54131b7ed85087e3adab0dfefb57918a6539bbe.
 - GitHub runs 48654003930 and 48656735744 passed.
 - Production idle chat: zero requests/connections before activation. Initial JS 232047→225969 bytes. After activation 233234 bytes. No broad page-speed improvement claim.
@@ -124,3 +124,19 @@ Case backend source milestone 98fb26449902e9b2f6faf7606bafb5438688f85b committed
 - Production is still 5469 until UI hosted CI passes and pinned updater succeeds. Take a fresh backup immediately before updating, keep 5469 as immediate rollback and retain additive case tables. Do not seed demonstration cases in production. Privileged live CRUD remains unverified without an existing production key; do not rotate credentials solely for tests.
 - Cases remain full-administrator-only, single-assignee and bounded to 100 related records/latest 50 notes/timeline. Multiple assignees/delegated grants, unlink workflow, history paging, case appeals/report assignment and case retention administration remain unfinished. See MODERATION-CASES.md.
 - Next after verifying release: fix permanent account login-name/display-name separation and bounded real name history; then granular platform capabilities, unified warning acknowledgment/appeals and remaining moderation/report workflows. Preserve identities, hashes, memberships and all records.
+
+
+December 11, 13:58 UTC — case foundation deployed: 85beef07c284311c7956c4ebcd2e41b9952ff60b at /opt/carter-games-production/releases/85beef07c284.ovXVt1. Hosted 48795875460 passed 230 tests/41 files, lint/types/build. Fresh backup verified; transactional additive four-table migration and quick_check passed before activation. Exact active SHA, service active/enabled, public HTTPS and all six unauthorized case API 403s verified. /tmp/carter-cases-live-gameplay.log and /tmp/carter-cases-live-rooms.log passed desktop/mobile gameplay plus private-only multi-session messaging/access/invites/moderation/keyboard/landscape checks. No demonstration cases/relationships seeded in production. Privileged live case CRUD remains unverified without an existing production key; staging workflows and actual process restart persistence passed. Immediate rollback 5469 retains the additive tables; never restore an old DB automatically. Prefer a case-capable ongoing floor for protecting case-only inactive guest participants.
+
+Source-only next batch: freeze saved login usernames across display changes/reset; maintain atomic bounded previous-name history (20 changes/90 days); reserve saved names against impersonation; owner-only login-name responses/private account stream event; root-only retained-name search/profile; platform access check before account registration. Initial eight identity tests passed; private SSE-event regression added and being checked. Type check passed, lint and full test/build/browser/clone validation pending. Existing account usernames/hashes/roles/IDs/sessions are not rewritten/backfilled. No identity schema applied to production.
+
+
+## Identity UI ready for release — December 11
+
+- Backend f229cf6 passed hosted 48800624985: 241 tests / 42 files, lint/types/build. Full local run 239 passed before the final two guard/promotion regressions; targeted identity suite 11 passed.
+- Final production build/lint/types passed. /tmp/carter-identity-browser-release.log passed desktop/mobile display rename/reset, stable saved-name login through a separate browser session, owner login-name display, saved-name reservation, administrator retained-name search/profile, moderator public-label correctness and outsider denial.
+- /tmp/carter-identity-community-regression.log passed desktop/mobile live two-session room exchange, pause propagation/direct-API enforcement, revocation, one SSE/no polling and logout. Sample deliveries 645/637 ms on staging; no general latency claim.
+- Actual staging process restart retained canonical login name, public alias and history. One diagnostic script initially encountered null usernames in guest rows before restarting; corrected without production changes. An initial browser locator omitted opening Chat options; corrected, then both layouts passed.
+- Clone migration preserved all 34 original tables unchanged; new community_name_history plus indexes and a permanent-login UPDATE guard. /tmp/carter-identity-backup-path points to the private backup/clone. No account names/hashes/roles/sessions were rewritten or historical aliases guessed.
+- UI commit/hosted CI and pinned deployment next. Take a fresh backup first; production remains verified 85beef0. Prefer the verified identity-capable release as ongoing rollback floor. Older versions can reject registered-name changes under the guard; do not drop it or restore old credentials for convenience.
+- Next: granular existing moderator action permissions with server checks/audited changes, then unified warning acknowledgment/appeals and outstanding report/case workflows. No placeholder roles or controls.

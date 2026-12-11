@@ -70,6 +70,7 @@ export default function RelationshipWorkspace({
   const [results, setResults] = useState<RelationshipAccount[]>([]);
   const [focus, setFocus] = useState("");
   const [selected, setSelected] = useState("");
+  const [profile, setProfile] = useState<RelationshipAccount | null>(null);
   const [detail, setDetail] = useState<RelationshipDetail | null>(null);
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
@@ -204,6 +205,7 @@ export default function RelationshipWorkspace({
   );
   const layout = relationshipLayout(nodes, edges);
   const chosen =
+    (profile?.id === selected ? profile : null) ||
     graph.nodes.find((n) => n.id === selected) ||
     results.find((n) => n.id === selected);
   function fit() {
@@ -219,6 +221,22 @@ export default function RelationshipWorkspace({
         width,
         height,
       };
+    });
+  }
+  function selectAccount(id: string) {
+    if (busy) return;
+    setSelected(id);
+    setDetail(null);
+    setProfile(null);
+    void perform(async (signal) => {
+      const result = await api(
+        moderatorKey,
+        "relationship-account",
+        {},
+        id,
+        signal,
+      );
+      setProfile(result.account);
     });
   }
   function inspect(id: string) {
@@ -363,7 +381,7 @@ export default function RelationshipWorkspace({
                 onChange={(e) => setSearch(e.target.value)}
                 minLength={2}
                 maxLength={60}
-                placeholder="Search by prefix"
+                placeholder="Current or retained name / ID prefix"
               />
             </label>
             <button disabled={busy || search.trim().length < 2}>
@@ -385,8 +403,7 @@ export default function RelationshipWorkspace({
             <li key={n.id}>
               <button
                 onClick={() => {
-                  setSelected(n.id);
-                  setDetail(null);
+                  selectAccount(n.id);
                 }}
               >
                 {n.name}
@@ -665,15 +682,11 @@ export default function RelationshipWorkspace({
                   tabIndex={0}
                   aria-label={`Account ${node.name}`}
                   aria-pressed={selected === node.id}
-                  onClick={() => {
-                    setSelected(node.id);
-                    setDetail(null);
-                  }}
+                  onClick={() => selectAccount(node.id)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" || e.key === " ") {
                       e.preventDefault();
-                      setSelected(node.id);
-                      setDetail(null);
+                      selectAccount(node.id);
                     }
                   }}
                   className={styles.node}
@@ -738,6 +751,29 @@ export default function RelationshipWorkspace({
               <h3>{chosen.name}</h3>
               <p className={styles.id}>{chosen.id}</p>
               <dl>
+                <dt>Retained display names</dt>
+                <dd>
+                  {chosen.previousNames?.length ? (
+                    <details>
+                      <summary>
+                        {chosen.previousNames.length} recent changes
+                      </summary>
+                      <ul>
+                        {chosen.previousNames.map((change, i) => (
+                          <li key={`${change.changed}:${i}`}>
+                            {change.name} · {date(change.changed)}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  ) : (
+                    "No retained changes"
+                  )}
+                  <p className={styles.hint}>
+                    Last 20 changes, up to 90 days. Earlier names were not
+                    backfilled.
+                  </p>
+                </dd>
                 <dt>Created</dt>
                 <dd>{date(chosen.created)}</dd>
                 <dt>Account status</dt>

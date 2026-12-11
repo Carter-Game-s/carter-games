@@ -77,6 +77,7 @@ export function GlobalChat({
   const [warning, setWarning] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [registered, setRegistered] = useState(false);
+  const [loginName, setLoginName] = useState("");
   const [accountOpen, setAccountOpen] = useState(false);
   const [accountMode, setAccountMode] = useState<"register" | "login">(
     "register",
@@ -168,7 +169,7 @@ export function GlobalChat({
     let timer: ReturnType<typeof setTimeout>;
     async function connect() {
       try {
-        const { name, registered, legacyExpired } = await act(
+        const { name, registered, legacyExpired, loginName } = await act(
           "session",
           { version: agreementVersion },
           controller.signal,
@@ -176,6 +177,7 @@ export function GlobalChat({
         if (controller.signal.aborted) return;
         setName(name);
         setRegistered(Boolean(registered));
+        setLoginName(typeof loginName === "string" ? loginName : "");
         if (legacyExpired)
           setNote(
             "An older guest session expired during a security update. Saved accounts can sign in to restore access.",
@@ -229,6 +231,14 @@ export function GlobalChat({
         stream.addEventListener("name", ({ data }) =>
           setName(JSON.parse(data)),
         );
+        stream.addEventListener("account", ({ data }) => {
+          const account = JSON.parse(data) as {
+            registered: boolean;
+            loginName?: string;
+          };
+          setRegistered(Boolean(account.registered));
+          setLoginName(account.loginName ?? "");
+        });
         stream.addEventListener("renamed", ({ data }) => {
           const change = JSON.parse(data) as { from: string; to: string };
           if (showing.current) setNote(`${change.from} is now ${change.to}.`);
@@ -747,6 +757,7 @@ export function GlobalChat({
         });
         setName(result.name);
         setRegistered(true);
+        setLoginName(result.loginName || accountUsername.trim());
         setNote("Account created. Your username is now saved to this account.");
       } else {
         await act("login", {
@@ -897,8 +908,14 @@ export function GlobalChat({
                   <strong>Saved account</strong>
                   <p>
                     Signed in as <b>{name}</b>. Your name and chat history stay
-                    linked to this account.
+                    linked to this account. Changing your display name does not
+                    change your sign-in username.
                   </p>
+                  {loginName && (
+                    <p>
+                      Sign-in username: <b>{loginName}</b>
+                    </p>
+                  )}
                   <button
                     type="button"
                     disabled={accountBusy}
