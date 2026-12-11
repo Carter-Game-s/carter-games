@@ -1,3 +1,4 @@
+import { moderationCaseSchema } from "./case-schema";
 import { relationshipSchema } from "./relationship-schema";
 import { assertRoomAccess } from "./rooms";
 import { communityRoomSchema } from "./room-schema";
@@ -114,6 +115,7 @@ export function db() {
       action TEXT NOT NULL, target TEXT NOT NULL, created INTEGER NOT NULL);
     ${communityRoomSchema}
     ${relationshipSchema}
+    ${moderationCaseSchema}
     COMMIT;
   `);
   } catch (error) {
@@ -162,7 +164,8 @@ export function session(id: string) {
       AND id NOT IN (SELECT owner FROM player_chat_rooms)
       AND id NOT IN (SELECT user FROM community_room_members)
       AND id NOT IN (SELECT first FROM community_relationships)
-      AND id NOT IN (SELECT second FROM community_relationships)`,
+      AND id NOT IN (SELECT second FROM community_relationships)
+      AND id NOT IN (SELECT target FROM community_case_entities WHERE kind='account')`,
       )
       .run(now - day * 180, now, now);
   }

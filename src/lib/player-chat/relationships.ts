@@ -93,6 +93,7 @@ function accounts(ids: string[]): RelationshipAccount[] {
       `SELECT p.id,p.name,
     EXISTS(SELECT 1 FROM player_accounts a WHERE a.user=p.id) AS registered,
     i.created,CAST(p.ban>? AS INTEGER) AS banned,
+    (SELECT count(*) FROM community_case_entities e JOIN community_cases c ON c.id=e.case_id WHERE e.kind='account' AND e.target=p.id AND c.status NOT IN ('resolved','dismissed')) AS cases,
     CAST(p.ban>? AS INTEGER)+CAST(p.mute>? AS INTEGER)+
     (SELECT count(*) FROM community_restrictions r WHERE r.target=p.id AND r.revoked IS NULL AND (r.expires IS NULL OR r.expires>?)) AS sanctions,
     EXISTS(SELECT 1 FROM player_warnings w WHERE w.user=p.id) AS warning
@@ -120,6 +121,12 @@ export function relationshipGraph(
   const actor = reviewer(request),
     data = input(value);
   const selectedStatus = data.status ? status(data.status) : "";
+  const caseId = typeof data.caseId === "string" ? data.caseId : "";
+  if (
+    caseId &&
+    !db().prepare("SELECT 1 FROM community_cases WHERE id=?").get(caseId)
+  )
+    throw new Error("Case not found.");
   const account =
     typeof data.account === "string" ? data.account.slice(0, 36) : "";
   const cursor =
@@ -129,11 +136,13 @@ export function relationshipGraph(
   const edges = db()
     .prepare(
       `SELECT * FROM community_relationships WHERE seq<?
+    ${caseId ? "AND EXISTS(SELECT 1 FROM community_case_entities ce WHERE ce.case_id=? AND ce.kind='relationship' AND ce.target=community_relationships.id)" : ""}
     ${selectedStatus ? "AND status=?" : ""} ${account ? "AND (first=? OR second=?)" : ""}
     ORDER BY seq DESC LIMIT 41`,
     )
     .all(
       cursor,
+      ...(caseId ? [caseId] : []),
       ...(selectedStatus ? [selectedStatus] : []),
       ...(account ? [account, account] : []),
     ) as Relationship[];
@@ -151,9 +160,9 @@ export function relationshipGraph(
   ) as RelationshipGraph["counts"];
   for (const row of db()
     .prepare(
-      "SELECT status,count(*) AS total FROM community_relationships GROUP BY status",
+      `SELECT status,count(*) AS total FROM community_relationships ${caseId ? "WHERE id IN (SELECT target FROM community_case_entities WHERE case_id=? AND kind='relationship')" : ""} GROUP BY status`,
     )
-    .all())
+    .all(...(caseId ? [caseId] : [])))
     counts[row.status as RelationshipStatus] = Number(row.total);
   record(
     actor,
@@ -206,6 +215,11 @@ export function relationshipDetail(
   );
   return {
     relationship,
+    cases: db()
+      .prepare(
+        "SELECT c.id,c.title,c.status FROM community_case_entities e JOIN community_cases c ON c.id=e.case_id WHERE e.kind='relationship' AND e.target=? ORDER BY c.updated DESC LIMIT 20",
+      )
+      .all(relationship.id) as { id: string; title: string; status: string }[],
     history: db()
       .prepare(
         "SELECT id,actor,status,reason,evidence,created FROM community_relationship_reviews WHERE relationship=? ORDER BY id DESC LIMIT 50",

@@ -1,4 +1,12 @@
 import {
+  listCases,
+  caseDetail,
+  createCase,
+  updateCase,
+  noteCase,
+  linkCase,
+} from "@/lib/player-chat/cases";
+import {
   administrativeRooms,
   administrativeAudit,
 } from "@/lib/player-chat/admin-workspace";
@@ -224,6 +232,28 @@ export async function POST(request: Request) {
           },
           403,
         );
+      if (action.startsWith("case-")) {
+        if (!fullAdmin)
+          return json(
+            { error: "Full administrator authorization required." },
+            403,
+          );
+        if (!allowRequest("moderation-cases:" + actor, 60))
+          return json({ error: "Slow down." }, 429);
+        if (action === "case-list")
+          return json(listCases(request, data.value ?? {}));
+        if (action === "case-detail")
+          return json({ detail: caseDetail(request, data.target) });
+        if (action === "case-create")
+          return json({ detail: createCase(request, data.value) });
+        if (action === "case-update")
+          return json({ detail: updateCase(request, data.value) });
+        if (action === "case-note")
+          return json({ detail: noteCase(request, data.value) });
+        if (action === "case-link")
+          return json({ detail: linkCase(request, data.value) });
+        return json({ error: "Unknown case action." }, 400);
+      }
       if (action === "admin-room-inspect" || action === "admin-room-action") {
         if (!fullAdmin)
           return json(

@@ -38,6 +38,7 @@ export type RelationshipAccount = {
   banned: number;
   sanctions: number;
   warning: number;
+  cases?: number;
 };
 export type RelationshipGraph = {
   edges: Relationship[];
@@ -47,6 +48,7 @@ export type RelationshipGraph = {
   asOf: number;
 };
 export type RelationshipDetail = {
+  cases?: { id: string; title: string; status: string }[];
   relationship: Relationship;
   history: {
     id: number;
