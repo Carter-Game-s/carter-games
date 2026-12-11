@@ -4,9 +4,18 @@ const RelationshipWorkspace = dynamic(
   () => import("@/components/player/relationship-workspace"),
   { loading: () => <p role="status">Loading relationship workspace…</p> },
 );
+const ModerationWorkspace = dynamic(
+  () => import("@/components/player/moderation-workspace"),
+  { loading: () => <p role="status">Loading moderation workspace…</p> },
+);
 import { EmergencyControls } from "@/components/player/emergency-controls";
 import type { CommunityState } from "@/lib/player-chat/policy-types";
-import { useState, type FormEvent, type ReactNode } from "react";
+import {
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import {
   Activity,
   Flag,
@@ -79,11 +88,13 @@ const tabs = [
   ["Messages", MessageSquare],
   ["Reports", Flag],
   ["Players", Users],
-  ["Room", Radio],
+  ["Emergency", Radio],
   ["Site", Globe],
   ["Activity", Activity],
   ["Community", ShieldCheck],
   ["Relationships", Users],
+  ["Rooms", Radio],
+  ["Audit Logs", Activity],
 ] as const;
 type Tab = (typeof tabs)[number][0];
 const time = new Intl.DateTimeFormat("en-US", {
@@ -123,7 +134,11 @@ function Card({
   );
 }
 
+const subscribeReady = () => () => {};
+const clientReady = () => true;
+const serverReady = () => false;
 export default function ModerationPage() {
+  const ready = useSyncExternalStore(subscribeReady, clientReady, serverReady);
   const [key, setKey] = useState("");
   const [overview, setOverview] = useState<Overview | null>(null);
   const [tab, setTab] = useState<Tab>("Messages");
@@ -292,15 +307,20 @@ export default function ModerationPage() {
             Moderator key
             <input
               type="password"
+              disabled={!ready || busy}
               autoComplete="off"
               value={key}
               onChange={(e) => setKey(e.target.value)}
             />
           </label>
-          <button className="primary" disabled={busy || !key.trim()}>
+          <button className="primary" disabled={!ready || busy || !key.trim()}>
             {busy ? "Signing in…" : "Sign in"}
           </button>
-          <button type="button" disabled={busy} onClick={() => void request()}>
+          <button
+            type="button"
+            disabled={!ready || busy}
+            onClick={() => void request()}
+          >
             Continue as community moderator
           </button>
           <p className={styles.meta}>
@@ -342,9 +362,14 @@ export default function ModerationPage() {
               .filter(
                 ([name]) =>
                   overview.viewerRole !== "community_moderator" ||
-                  !["Site", "Room", "Community", "Relationships"].includes(
-                    name,
-                  ),
+                  ![
+                    "Site",
+                    "Emergency",
+                    "Community",
+                    "Relationships",
+                    "Rooms",
+                    "Audit Logs",
+                  ].includes(name),
               )
               .map(([name, Icon]) => (
                 <button
@@ -364,50 +389,54 @@ export default function ModerationPage() {
           <section className={styles.section} aria-label={tab}>
             <div className={styles.row}>
               <h2>{tab}</h2>
-              {tab !== "Room" && tab !== "Site" && tab !== "Relationships" && (
-                <div className={styles.actions}>
-                  <input
-                    aria-label={`Search ${tab.toLowerCase()}`}
-                    placeholder={`Search ${tab.toLowerCase()}…`}
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                  />
-                  {tab === "Messages" && (
-                    <select
-                      aria-label="Message status"
-                      value={filter}
-                      onChange={(e) => setFilter(e.target.value)}
-                    >
-                      <option value="all">All messages</option>
-                      <option value="visible">Visible</option>
-                      <option value="hidden">Hidden</option>
-                      <option value="announcements">Announcements</option>
-                    </select>
-                  )}
-                  {tab === "Reports" && (
-                    <select
-                      aria-label="Report status"
-                      value={filter}
-                      onChange={(e) => setFilter(e.target.value)}
-                    >
-                      <option value="all">All reports</option>
-                      <option value="0">Open</option>
-                      <option value="1">Resolved</option>
-                      <option value="2">Dismissed</option>
-                    </select>
-                  )}
-                  {tab === "Players" && (
-                    <select
-                      aria-label="Player status"
-                      value={filter}
-                      onChange={(e) => setFilter(e.target.value)}
-                    >
-                      <option value="all">All recent players</option>
-                      <option value="restricted">Restricted</option>
-                    </select>
-                  )}
-                </div>
-              )}
+              {tab !== "Emergency" &&
+                tab !== "Site" &&
+                tab !== "Relationships" &&
+                tab !== "Rooms" &&
+                tab !== "Audit Logs" && (
+                  <div className={styles.actions}>
+                    <input
+                      aria-label={`Search ${tab.toLowerCase()}`}
+                      placeholder={`Search ${tab.toLowerCase()}…`}
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                    />
+                    {tab === "Messages" && (
+                      <select
+                        aria-label="Message status"
+                        value={filter}
+                        onChange={(e) => setFilter(e.target.value)}
+                      >
+                        <option value="all">All messages</option>
+                        <option value="visible">Visible</option>
+                        <option value="hidden">Hidden</option>
+                        <option value="announcements">Announcements</option>
+                      </select>
+                    )}
+                    {tab === "Reports" && (
+                      <select
+                        aria-label="Report status"
+                        value={filter}
+                        onChange={(e) => setFilter(e.target.value)}
+                      >
+                        <option value="all">All reports</option>
+                        <option value="0">Open</option>
+                        <option value="1">Resolved</option>
+                        <option value="2">Dismissed</option>
+                      </select>
+                    )}
+                    {tab === "Players" && (
+                      <select
+                        aria-label="Player status"
+                        value={filter}
+                        onChange={(e) => setFilter(e.target.value)}
+                      >
+                        <option value="all">All recent players</option>
+                        <option value="restricted">Restricted</option>
+                      </select>
+                    )}
+                  </div>
+                )}
             </div>
             {tab === "Messages" && (
               <>
@@ -760,7 +789,7 @@ export default function ModerationPage() {
                 )}
               </div>
             )}
-            {tab === "Room" && (
+            {tab === "Emergency" && (
               <div className={styles.players}>
                 {overview.viewerRole !== "community_moderator" &&
                   overview.community && (
@@ -1044,6 +1073,14 @@ export default function ModerationPage() {
             {tab === "Relationships" &&
               overview.viewerRole !== "community_moderator" && (
                 <RelationshipWorkspace moderatorKey={key} />
+              )}
+            {(tab === "Rooms" || tab === "Audit Logs") &&
+              overview.viewerRole !== "community_moderator" && (
+                <ModerationWorkspace
+                  key={tab}
+                  moderatorKey={key}
+                  mode={tab === "Rooms" ? "rooms" : "audit"}
+                />
               )}
             {tab === "Activity" && (
               <>

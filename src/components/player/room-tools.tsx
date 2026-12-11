@@ -17,6 +17,7 @@ export function RoomTools({
   request,
   changed,
   left,
+  inspection,
 }: {
   room: PublicRoom;
   userId: string;
@@ -24,9 +25,10 @@ export function RoomTools({
   request: RequestAction;
   changed: () => void;
   left: () => void;
+  inspection?: RoomInfo;
 }) {
   const [open, setOpen] = useState(false),
-    [info, setInfo] = useState<RoomInfo | null>(null),
+    [info, setInfo] = useState<RoomInfo | null>(inspection ?? null),
     [error, setError] = useState(""),
     [status, setStatus] = useState(""),
     [busy, setBusy] = useState(false),
@@ -39,21 +41,26 @@ export function RoomTools({
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
-    void fetch(`/api/player-chat?info=${encodeURIComponent(room.id)}`, {
-      signal: controller.signal,
-      cache: "no-store",
-    })
-      .then(async (response) => {
-        const body = await response.json();
-        if (!response.ok)
-          throw new Error(body.error || "Room information unavailable.");
-        if (!controller.signal.aborted) setInfo(body.info);
+    async function load() {
+      if (inspection) return inspection;
+      const response = await fetch(
+        `/api/player-chat?info=${encodeURIComponent(room.id)}`,
+        { signal: controller.signal, cache: "no-store" },
+      );
+      const body = await response.json();
+      if (!response.ok)
+        throw new Error(body.error || "Room information unavailable.");
+      return body.info as RoomInfo;
+    }
+    void load()
+      .then((value) => {
+        if (!controller.signal.aborted) setInfo(value);
       })
       .catch((e) => {
         if (!controller.signal.aborted) setError(e.message);
       });
     return () => controller.abort();
-  }, [open, room.id, version]);
+  }, [open, room.id, version, inspection]);
   const can = (value: string) =>
     info?.permissions.includes(value as (typeof roomPermissions)[number]);
   const operations = [
@@ -61,7 +68,7 @@ export function RoomTools({
     ...(can("ban") ? ["ban"] : []),
     ...(can("kick") ? ["kick"] : []),
     ...(can("moderators") ? ["moderator", "member"] : []),
-    ...(room.owner === userId ? ["transfer"] : []),
+    ...(room.owner === userId || inspection ? ["transfer"] : []),
   ];
   const selectedOperation = operations.includes(operation)
     ? operation
@@ -150,29 +157,33 @@ export function RoomTools({
             <strong>Room rules</strong> {room.rules}
           </p>
         )}
-        <div className={styles.roomActions}>
-          <button
-            type="button"
-            disabled={busy || room.owner === userId}
-            onClick={() => void membership()}
-          >
-            {room.memberRole ? "Leave room" : "Join room"}
-          </button>
-          <button
-            type="button"
-            onClick={() => void preference({ favorite: !room.favorite })}
-          >
-            {room.favorite ? "Unfavorite" : "Favorite room"}
-          </button>
-          <button
-            type="button"
-            onClick={() => void preference({ notify: !room.notify })}
-          >
-            {room.notify
-              ? "Mute room notifications"
-              : "Enable room notifications"}
-          </button>
-        </div>
+        {!inspection && (
+          <>
+            <div className={styles.roomActions}>
+              <button
+                type="button"
+                disabled={busy || room.owner === userId}
+                onClick={() => void membership()}
+              >
+                {room.memberRole ? "Leave room" : "Join room"}
+              </button>
+              <button
+                type="button"
+                onClick={() => void preference({ favorite: !room.favorite })}
+              >
+                {room.favorite ? "Unfavorite" : "Favorite room"}
+              </button>
+              <button
+                type="button"
+                onClick={() => void preference({ notify: !room.notify })}
+              >
+                {room.notify
+                  ? "Mute room notifications"
+                  : "Enable room notifications"}
+              </button>
+            </div>
+          </>
+        )}
         {error && <p role="alert">{error}</p>}
         {status && <p role="status">{status}</p>}
         {!info && <p role="status">Loading room information…</p>}
@@ -284,7 +295,7 @@ export function RoomTools({
                 <button disabled={busy || reason.trim().length < 3}>
                   Save room settings
                 </button>
-                {room.owner === userId && (
+                {(room.owner === userId || inspection) && (
                   <div className={styles.roomActions}>
                     <button
                       type="button"
@@ -320,48 +331,52 @@ export function RoomTools({
                 )}
               </form>
             )}
-            {can("invite") && (
+            {(can("invite") || can("manage-invites")) && (
               <section>
                 <h3>Invitations</h3>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={async () => {
-                    setBusy(true);
-                    setError("");
-                    try {
-                      const result = await request("room-invite", {
-                        room: room.id,
-                        settings: { minutes: 1440, uses: 10 },
-                      });
-                      setInvite(
-                        new URL(
-                          `/#roomInvite=${(result.invite as { token: string }).token}`,
-                          window.location.origin,
-                        ).toString(),
-                      );
-                      setStatus(
-                        "Invitation valid for 24 hours and 10 new members.",
-                      );
-                      changed();
-                    } catch (e) {
-                      setError((e as Error).message);
-                    } finally {
-                      setBusy(false);
-                    }
-                  }}
-                >
-                  Create invitation
-                </button>
-                {invite && (
-                  <label>
-                    Invitation link — share only with intended members
-                    <input
-                      readOnly
-                      value={invite}
-                      onFocus={(e) => e.currentTarget.select()}
-                    />
-                  </label>
+                {!inspection && can("invite") && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={async () => {
+                        setBusy(true);
+                        setError("");
+                        try {
+                          const result = await request("room-invite", {
+                            room: room.id,
+                            settings: { minutes: 1440, uses: 10 },
+                          });
+                          setInvite(
+                            new URL(
+                              `/#roomInvite=${(result.invite as { token: string }).token}`,
+                              window.location.origin,
+                            ).toString(),
+                          );
+                          setStatus(
+                            "Invitation valid for 24 hours and 10 new members.",
+                          );
+                          changed();
+                        } catch (e) {
+                          setError((e as Error).message);
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                    >
+                      Create invitation
+                    </button>
+                    {invite && (
+                      <label>
+                        Invitation link — share only with intended members
+                        <input
+                          readOnly
+                          value={invite}
+                          onFocus={(e) => e.currentTarget.select()}
+                        />
+                      </label>
+                    )}
+                  </>
                 )}
                 {can("manage-invites") &&
                   info.invites.map((i) => (
@@ -444,7 +459,7 @@ export function RoomTools({
                         <option value="member">Remove room moderator</option>
                       </>
                     )}
-                    {room.owner === userId && (
+                    {(room.owner === userId || inspection) && (
                       <option value="transfer">Transfer ownership</option>
                     )}
                   </select>

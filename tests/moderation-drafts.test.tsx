@@ -1,3 +1,4 @@
+import { renderToString } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
 import { render, fireEvent, screen } from "@testing-library/react";
 import ModerationPage from "@/app/settings/moderation/page";
@@ -46,4 +47,15 @@ it("prevents a warning or permanent restriction carrying over to another player"
   expect(screen.getByText("Send private warning")).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
   expect(screen.getByLabelText("Moderator key")).toHaveValue("");
+});
+
+it("keeps moderator credentials disabled in server markup until handlers are ready", () => {
+  const container = document.createElement("div");
+  container.innerHTML = renderToString(<ModerationPage />);
+  expect(container.querySelector('input[type="password"]')).toBeDisabled();
+  expect(
+    [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Sign in",
+    ),
+  ).toBeDisabled();
 });

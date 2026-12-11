@@ -4,8 +4,8 @@ Updated December 11, 2026. Preserve current design, all production data/secrets,
 
 ## Current verified production
 
-- master and production: c31dbb25e9a7ff6406f323d6966e46661c09fc42.
-- Active release: /opt/carter-games-production/releases/c31dbb25e9a7.j9dm1m.
+- master and production: 345e27d0c60b88f9c7ab0345717d49d0cb218b05.
+- Active release: /opt/carter-games-production/releases/345e27d0c60b.645ILm.
 - Earlier critical release: e54131b7ed85087e3adab0dfefb57918a6539bbe.
 - GitHub runs 48654003930 and 48656735744 passed.
 - Production idle chat: zero requests/connections before activation. Initial JS 232047→225969 bytes. After activation 233234 bytes. No broad page-speed improvement claim.
@@ -70,7 +70,7 @@ Validation:
 
 ## Explicit limitations
 
-Relationship backend b6493c5 and the interactive graph workspace are implemented and staging-verified (desktop/mobile); deployment/hosted CI pending for the UI commit. Case workspace, expanded global role system, full unified warnings/appeals and broader dashboard sections are NOT implemented yet. Room foundation is substantial but does not include every requested feature (room warnings, bulk actions, full message reply/mention semantics, all notification workflows, etc.). Do not report the entire overhaul complete.
+Relationship backend b6493c5 and UI 345e27d are deployed; desktop/mobile privileged workflows passed staging and live access-denial/schema/health checks passed. Privileged production CRUD remains unverified because no plaintext moderator key is available in this session. Case workspace, expanded global role system, full unified warnings/appeals and broader dashboard sections are NOT implemented yet. Room foundation is substantial but does not include every requested feature (room warnings, bulk actions, full message reply/mention semantics, all notification workflows, etc.). Do not report the entire overhaul complete.
 
 ## Relationship release staging checkpoint — December 11
 
@@ -81,3 +81,22 @@ Relationship backend b6493c5 and the interactive graph workspace are implemented
 - Production is still c31 until this release is deployed. Run hosted validation before updater; verify exact active SHA and public routing/denials afterward. Do not seed relationship demo records in production.
 - Next feature: expand the actual administrator room workspace and audited paginated moderation activity; then cases, report workflows, appeals and platform capability delegation. The graph remains full-administrator-only until delegation is explicitly implemented/tested.
 - Fix permanent account login-name/display-name separation and retain bounded actual name history. Existing rename currently changes login username; do not invent old names/dates.
+
+## Graph production verification — December 11, 12:49 UTC
+
+- 345e27d deployed after hosted CI 48784956805 passed. Migration/quick_check ran before activation. Exact active SHA, service active/enabled, public HTTPS and unauthorized graph API 403 verified.
+- /tmp/carter-graph-live-gameplay.log: live Cookie Clicker click/save/reload, invalid-save native 2048 recovery and packed 2048 directional input/reload passed desktop/mobile.
+- /tmp/carter-graph-live-rooms.log: live private-only multi-session discovery/history/send denial, fragment invites, actual exchange, mute/revoke, moderator assign, ban revocation, archive/delete and mobile keyboard/landscape bounds passed. No global disruptive tests or graph demonstration records in production.
+- Actual privileged graph CRUD was verified on the staging production build. No plaintext production moderator key is available in this session; it was not rotated or bypassed merely for testing. Public denial/schema/health and exact release verified live; privileged production graph UI remains an explicit verification limitation. Physical Safari remains unverified.
+- Next source batch: root administrator Rooms directory/private inspector and Audit Logs; four targeted tests, lint/types passed. Full run had 215 pass / one timeout in the existing all-game inventory test (5.33s vs 5s limit) while other build/browser work overlapped. Re-run serially after build; do not suppress validation. Browser checks/build/commit still pending. No new schema migration in this batch.
+
+## Administrator room/audit batch ready — December 11
+
+- Backend 0b399b7 committed/pushed; UI commit follows. No new schema migration/environment/service.
+- 216 full tests / 40 files passed serially; six targeted tests passed after adding one readiness regression (new total 217). Final lint/types/build passed.
+- /tmp/carter-workspace-browser-final.log: real desktop/mobile private inspection without membership, scoped pause/revoke and direct-send enforcement, audit filtering, outsider denial and responsive layout passed.
+- /tmp/carter-workspace-player-regression.log: regular owner/member private invite, messaging/moderation/revoke/archive/delete and keyboard/landscape workflows passed after reusing RoomTools for admin inspections.
+- /tmp/carter-admin-inspection-benchmark.json: five warm serial loopback HTTP samples, median 50.978→29.564 ms and 19,347→1,925 B for legacy vs compact inspection. Endpoint-specific, not overall site performance.
+- A pre-hydration mobile key-input loss was fixed by disabling credential controls until React handlers are ready; SSR regression passed. The old inventory timeout was resource contention: serial rerun passed unchanged (3.14 s).
+- Next: push UI, wait for hosted CI, take fresh verified private backup, deploy the exact tested SHA, verify active revision/public denials/gameplay/private messaging and update PROGRESS.md. Keep 345 as rollback until verified.
+- Then implement actual moderation case management and graph/case associations; keep it root-only until granular platform capabilities are fully implemented/tested. Also fix permanent login-name vs display-name separation with bounded real name history. Preserve all existing identities/password hashes.
