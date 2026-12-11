@@ -7,7 +7,7 @@ import {
   type RelationshipAccount,
   type RelationshipDetail,
 } from "@/lib/player-chat/relationship-types";
-import { relationshipLayout } from "./relationship-layout";
+import { relationshipLayout, relationshipPath } from "./relationship-layout";
 import styles from "./relationship-workspace.module.css";
 
 const date = (value: number | null) =>
@@ -56,8 +56,12 @@ const empty: RelationshipGraph = {
 };
 export default function RelationshipWorkspace({
   moderatorKey,
+  caseId,
+  onOpenCase,
 }: {
   moderatorKey: string;
+  caseId?: string;
+  onOpenCase?: (id: string) => void;
 }) {
   const [graph, setGraph] = useState<RelationshipGraph>(empty);
   const [status, setStatus] = useState("");
@@ -96,7 +100,13 @@ export default function RelationshipWorkspace({
   }
   useEffect(() => {
     const controller = new AbortController();
-    api(moderatorKey, "relationship-graph", {}, undefined, controller.signal)
+    api(
+      moderatorKey,
+      "relationship-graph",
+      { caseId },
+      undefined,
+      controller.signal,
+    )
       .then((result) => {
         setGraph(result.graph);
         const layout = relationshipLayout(
@@ -112,7 +122,7 @@ export default function RelationshipWorkspace({
       controller.abort();
       pending.current?.abort();
     };
-  }, [moderatorKey]);
+  }, [moderatorKey, caseId]);
   async function perform(work: (signal: AbortSignal) => Promise<void>) {
     if (busy) return;
     pending.current?.abort();
@@ -139,7 +149,7 @@ export default function RelationshipWorkspace({
       const result = await api(
         moderatorKey,
         "relationship-graph",
-        { status: nextStatus, account, before },
+        { status: nextStatus, account, before, caseId },
         undefined,
         signal,
       );
@@ -164,6 +174,11 @@ export default function RelationshipWorkspace({
       if (!append) {
         setSelected("");
         setDetail(null);
+        const layout = relationshipLayout(
+          result.graph.nodes,
+          result.graph.edges,
+        );
+        setView({ x: 0, y: 0, width: layout.width, height: layout.height });
       }
       setFeedback("Relationship records loaded.");
     });
@@ -196,7 +211,7 @@ export default function RelationshipWorkspace({
   }
   function zoom(factor: number) {
     setView((v) => {
-      const width = Math.min(5000, Math.max(300, v.width * factor)),
+      const width = Math.min(5000, Math.max(150, v.width * factor)),
         height = (width * v.height) / v.width;
       return {
         x: v.x + (v.width - width) / 2,
@@ -318,48 +333,52 @@ export default function RelationshipWorkspace({
           </span>
         ))}
       </div>
-      <form
-        className={styles.toolbar}
-        onSubmit={(e) => {
-          e.preventDefault();
-          void perform(async (signal) => {
-            const result = await api(
-              moderatorKey,
-              "relationship-search",
-              { query: search },
-              undefined,
-              signal,
-            );
-            setResults(result.accounts);
-            setFeedback(
-              result.accounts.length
-                ? "Choose an account below."
-                : "No matching accounts.",
-            );
-          });
-        }}
-      >
-        <label>
-          Account name or stable ID
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            minLength={2}
-            maxLength={60}
-            placeholder="Search by prefix"
-          />
-        </label>
-        <button disabled={busy || search.trim().length < 2}>
-          Find accounts
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => setCreateOpen((v) => !v)}
-        >
-          Document relationship
-        </button>
-      </form>
+      {!caseId && (
+        <>
+          <form
+            className={styles.toolbar}
+            onSubmit={(e) => {
+              e.preventDefault();
+              void perform(async (signal) => {
+                const result = await api(
+                  moderatorKey,
+                  "relationship-search",
+                  { query: search },
+                  undefined,
+                  signal,
+                );
+                setResults(result.accounts);
+                setFeedback(
+                  result.accounts.length
+                    ? "Choose an account below."
+                    : "No matching accounts.",
+                );
+              });
+            }}
+          >
+            <label>
+              Account name or stable ID
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                minLength={2}
+                maxLength={60}
+                placeholder="Search by prefix"
+              />
+            </label>
+            <button disabled={busy || search.trim().length < 2}>
+              Find accounts
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setCreateOpen((v) => !v)}
+            >
+              Document relationship
+            </button>
+          </form>
+        </>
+      )}
       {!!results.length && (
         <ul className={styles.results} aria-label="Account search results">
           {results.map((n) => (
@@ -628,13 +647,8 @@ export default function RelationshipWorkspace({
                   className={styles.edge}
                   data-status={edge.status}
                 >
-                  <path
-                    d={`M${a.x + 105},${a.y + 42} L${b.x + 105},${b.y + 42}`}
-                    className={styles.hit}
-                  />
-                  <path
-                    d={`M${a.x + 105},${a.y + 42} L${b.x + 105},${b.y + 42}`}
-                  />
+                  <path d={relationshipPath(a, b)} className={styles.hit} />
+                  <path d={relationshipPath(a, b)} />
                   <title>
                     {label(edge.status)} — select to review evidence
                   </title>
@@ -678,6 +692,7 @@ export default function RelationshipWorkspace({
                   </text>
                   <text x={12} y={81} className={styles.small}>
                     {node.registered ? "Registered" : "Guest"}
+                    {node.cases ? ` · ${node.cases} cases` : ""}
                     {node.banned ? " · Banned" : ""}
                   </text>
                 </g>
@@ -735,6 +750,8 @@ export default function RelationshipWorkspace({
                 </dd>
                 <dt>Active sanctions (all scopes)</dt>
                 <dd>{chosen.sanctions}</dd>
+                <dt>Active cases</dt>
+                <dd>{chosen.cases ?? 0}</dd>
                 <dt>Current warning</dt>
                 <dd>{chosen.warning ? "Yes" : "None"}</dd>
               </dl>
@@ -773,6 +790,23 @@ export default function RelationshipWorkspace({
           {detail && (
             <>
               <h3>Relationship evidence</h3>
+              {!!detail.cases?.length && (
+                <section>
+                  <h4>Associated cases</h4>
+                  {detail.cases.map((c) => (
+                    <p key={c.id}>
+                      {onOpenCase ? (
+                        <button onClick={() => onOpenCase(c.id)}>
+                          {c.title}
+                        </button>
+                      ) : (
+                        c.title
+                      )}{" "}
+                      · {label(c.status)}
+                    </p>
+                  ))}
+                </section>
+              )}
               {!detail.relationship.evidence && (
                 <p>
                   Evidence retention period expired. Add current evidence before

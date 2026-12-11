@@ -39,5 +39,27 @@ export function relationshipLayout(
     }
     row++;
   }
-  return { positions, width: 1040, height: Math.max(420, row * 125) };
+  return {
+    positions,
+    width: Math.max(300, ...[...positions.values()].map((p) => p.x + 250)),
+    height: Math.max(420, row * 125),
+  };
+}
+
+export function relationshipPath(
+  a: { x: number; y: number },
+  b: { x: number; y: number },
+) {
+  if (a.y === b.y) {
+    const right = b.x > a.x,
+      start = { x: a.x + (right ? 210 : 0), y: a.y + 45 },
+      end = { x: b.x + (right ? 0 : 210), y: b.y + 45 };
+    const middle = (start.x + end.x) / 2;
+    return `M${start.x},${start.y} C${middle},${start.y - 24} ${middle},${end.y - 24} ${end.x},${end.y}`;
+  }
+  const [top, bottom] = a.y < b.y ? [a, b] : [b, a],
+    start = { x: top.x + 105, y: top.y + 90 },
+    end = { x: bottom.x + 105, y: bottom.y },
+    middle = (start.y + end.y) / 2;
+  return `M${start.x},${start.y} C${start.x + 24},${middle} ${end.x + 24},${middle} ${end.x},${end.y}`;
 }

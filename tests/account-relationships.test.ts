@@ -11,7 +11,10 @@ import {
   createRelationship,
   reviewRelationship,
 } from "@/lib/player-chat/relationships";
-import { relationshipLayout } from "@/components/player/relationship-layout";
+import {
+  relationshipLayout,
+  relationshipPath,
+} from "@/components/player/relationship-layout";
 const key = "b".repeat(64);
 const req = (admin = true) =>
   new Request("https://example.test/api/player-chat", {
@@ -259,4 +262,22 @@ it("expires old evidence while retaining minimal review history and independentl
   expect(retained.history).toHaveLength(1);
   expect(retained.history[0].evidence).toBe("");
   expect(retained.history[0].reason).toContain("retention");
+});
+
+it("fits a small connected pair without an empty desktop-width canvas", () => {
+  const detail = create();
+  const graph = relationshipGraph(req(), {
+    account: detail.relationship.first,
+  });
+  const layout = relationshipLayout(graph.nodes, graph.edges);
+  expect(layout.width).toBeLessThan(400);
+  expect(layout.positions.size).toBe(2);
+});
+
+it("gives vertical and horizontal relationship connectors a curved interaction area", () => {
+  for (const end of [
+    { x: 40, y: 165 },
+    { x: 285, y: 40 },
+  ])
+    expect(relationshipPath({ x: 40, y: 40 }, end)).toContain(" C");
 });

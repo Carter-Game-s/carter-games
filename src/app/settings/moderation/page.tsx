@@ -8,6 +8,10 @@ const ModerationWorkspace = dynamic(
   () => import("@/components/player/moderation-workspace"),
   { loading: () => <p role="status">Loading moderation workspace…</p> },
 );
+const CaseWorkspace = dynamic(
+  () => import("@/components/player/case-workspace"),
+  { loading: () => <p role="status">Loading case workspace…</p> },
+);
 import { EmergencyControls } from "@/components/player/emergency-controls";
 import type { CommunityState } from "@/lib/player-chat/policy-types";
 import {
@@ -95,6 +99,7 @@ const tabs = [
   ["Relationships", Users],
   ["Rooms", Radio],
   ["Audit Logs", Activity],
+  ["Cases", ShieldCheck],
 ] as const;
 type Tab = (typeof tabs)[number][0];
 const time = new Intl.DateTimeFormat("en-US", {
@@ -140,6 +145,7 @@ const serverReady = () => false;
 export default function ModerationPage() {
   const ready = useSyncExternalStore(subscribeReady, clientReady, serverReady);
   const [key, setKey] = useState("");
+  const [caseId, setCaseId] = useState("");
   const [overview, setOverview] = useState<Overview | null>(null);
   const [tab, setTab] = useState<Tab>("Messages");
   const [query, setQuery] = useState("");
@@ -209,6 +215,7 @@ export default function ModerationPage() {
   }
   function signOut() {
     setKey("");
+    setCaseId("");
     setOverview(null);
     setStatus("");
     setError("");
@@ -369,6 +376,7 @@ export default function ModerationPage() {
                     "Relationships",
                     "Rooms",
                     "Audit Logs",
+                    "Cases",
                   ].includes(name),
               )
               .map(([name, Icon]) => (
@@ -393,7 +401,8 @@ export default function ModerationPage() {
                 tab !== "Site" &&
                 tab !== "Relationships" &&
                 tab !== "Rooms" &&
-                tab !== "Audit Logs" && (
+                tab !== "Audit Logs" &&
+                tab !== "Cases" && (
                   <div className={styles.actions}>
                     <input
                       aria-label={`Search ${tab.toLowerCase()}`}
@@ -1072,7 +1081,13 @@ export default function ModerationPage() {
               )}
             {tab === "Relationships" &&
               overview.viewerRole !== "community_moderator" && (
-                <RelationshipWorkspace moderatorKey={key} />
+                <RelationshipWorkspace
+                  moderatorKey={key}
+                  onOpenCase={(id) => {
+                    setCaseId(id);
+                    choose("Cases");
+                  }}
+                />
               )}
             {(tab === "Rooms" || tab === "Audit Logs") &&
               overview.viewerRole !== "community_moderator" && (
@@ -1081,6 +1096,10 @@ export default function ModerationPage() {
                   moderatorKey={key}
                   mode={tab === "Rooms" ? "rooms" : "audit"}
                 />
+              )}
+            {tab === "Cases" &&
+              overview.viewerRole !== "community_moderator" && (
+                <CaseWorkspace moderatorKey={key} initialCaseId={caseId} />
               )}
             {tab === "Activity" && (
               <>

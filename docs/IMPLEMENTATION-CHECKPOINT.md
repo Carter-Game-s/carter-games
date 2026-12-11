@@ -4,8 +4,8 @@ Updated December 11, 2026. Preserve current design, all production data/secrets,
 
 ## Current verified production
 
-- master and production: 345e27d0c60b88f9c7ab0345717d49d0cb218b05.
-- Active release: /opt/carter-games-production/releases/345e27d0c60b.645ILm.
+- Production: 5469bdfb2a1338f22d3bd437b4cd9a1fce017260; check master for newer source-only milestones.
+- Active release: /opt/carter-games-production/releases/5469bdfb2a13.6ypkmo.
 - Earlier critical release: e54131b7ed85087e3adab0dfefb57918a6539bbe.
 - GitHub runs 48654003930 and 48656735744 passed.
 - Production idle chat: zero requests/connections before activation. Initial JS 232047→225969 bytes. After activation 233234 bytes. No broad page-speed improvement claim.
@@ -70,7 +70,7 @@ Validation:
 
 ## Explicit limitations
 
-Relationship backend b6493c5 and UI 345e27d are deployed; desktop/mobile privileged workflows passed staging and live access-denial/schema/health checks passed. Privileged production CRUD remains unverified because no plaintext moderator key is available in this session. Case workspace, expanded global role system, full unified warnings/appeals and broader dashboard sections are NOT implemented yet. Room foundation is substantial but does not include every requested feature (room warnings, bulk actions, full message reply/mention semantics, all notification workflows, etc.). Do not report the entire overhaul complete.
+Relationship backend b6493c5 and UI 345e27d are deployed; desktop/mobile privileged workflows passed staging and live access-denial/schema/health checks passed. Privileged production CRUD remains unverified because no plaintext moderator key is available in this session. The case foundation and scoped case graph are implemented/staging-verified, with UI deployment pending. Expanded global roles/delegation, full unified warnings/appeals and remaining report/dashboard workflows are NOT implemented yet. Room foundation is substantial but does not include every requested feature (room warnings, bulk actions, full message reply/mention semantics, all notification workflows, etc.). Do not report the entire overhaul complete.
 
 ## Relationship release staging checkpoint — December 11
 
@@ -100,3 +100,27 @@ Relationship backend b6493c5 and UI 345e27d are deployed; desktop/mobile privile
 - A pre-hydration mobile key-input loss was fixed by disabling credential controls until React handlers are ready; SSR regression passed. The old inventory timeout was resource contention: serial rerun passed unchanged (3.14 s).
 - Next: push UI, wait for hosted CI, take fresh verified private backup, deploy the exact tested SHA, verify active revision/public denials/gameplay/private messaging and update PROGRESS.md. Keep 345 as rollback until verified.
 - Then implement actual moderation case management and graph/case associations; keep it root-only until granular platform capabilities are fully implemented/tested. Also fix permanent login-name vs display-name separation with bounded real name history. Preserve all existing identities/password hashes.
+
+## Dashboard production checkpoint — December 11, 13:20 UTC
+
+- Backend 0b399b754a59625cdca945a813b83926346c5b3e and UI 5469bdfb2a1338f22d3bd437b4cd9a1fce017260 deployed. Hosted run 48789540597 passed all 217 tests, lint/types/build.
+- Current service active/enabled, exact SHA, public HTTPS and all four new workspace API unauthorized 403s verified. /tmp/carter-workspace-live-gameplay.log and /tmp/carter-workspace-live-rooms.log passed desktop/mobile gameplay and private-only multi-session access/invites/messaging/moderation/keyboard/landscape tests. No new runtime errors observed.
+- Same privileged-live limitation: no plaintext production key available; root CRUD verified in isolated staging, not falsely claimed live.
+- New source-only case management is in development: schema/API/root workspace/case-linked graphs, persistent notes/history and optimistic edits. Nine case and nine graph targeted tests passed; clone migration retained all 30 prior tables unchanged. Lint caught one JSX apostrophe (fixed). Full validation/build/staging/commit remain required. No case schema has been applied to production.
+- Backup/clone location pointer: /tmp/carter-cases-backup-path (private). Do not disclose configuration contents.
+
+
+Case backend source milestone 98fb26449902e9b2f6faf7606bafb5438688f85b committed/pushed; protected case APIs, schema and scoped relationship data have passed the full 226-test run plus targeted cases/graph tests. No case deployment yet. Browser case workflow reached linking/graph display and exposed zero-width vertical SVG connector hit boxes; source fixed with curved card-border connectors. Added connector/layout/cap/HTTP regressions: final targeted 22 passed. Final rebuild /tmp/carter-cases-build-connectors.log and browser retest are pending. Keep production 5469 healthy. Do not mark the case UI complete until actual desktop/mobile graph selection, note/conflict/XSS/resolve tests pass. Next: finish rebuild, staging browser, process-restart check, source/secret review, UI commit/push/hosted CI and pinned deployment.
+
+
+## Case UI ready for release — December 11
+
+- Backend 98fb264 passed hosted 48794234652: 228 tests / 41 files, lint/types/build. UI commit follows. Local full 226 tests passed before four additional regressions; final targeted 22 passed (11 cases + 11 graph), giving a new complete suite of 230 tests once CI runs.
+- Final production build and lint passed (/tmp/carter-cases-build-connectors.log, /tmp/carter-cases-lint-final-ui.log).
+- /tmp/carter-cases-browser-release.log and /tmp/carter-cases-navigation-regression.log: real desktop/mobile case creation, two independent browser contexts appending notes, stale metadata rejection, immutable evidence links/snapshots, unconfirmed relationship/participant association, actual scoped graph edge selection, resolution, XSS-safe rendering, unauthorized denial, no horizontal overflow and global relationship→case navigation passed.
+- Actual staging process restart preserved full case metadata/versions, notes, linked evidence and timeline. Global graph regression passed desktop/mobile (/tmp/carter-cases-global-regression.log), including human review states, zoom/pan/fullscreen/fallback and stale-edit denial.
+- Fixed zero-width vertical SVG connector interaction boxes using curved paths between card borders. Small clusters use actual canvas width; explicit cluster filtering refits, while node/detail selection preserves the view. Case graph refreshes after relevant metadata/entity changes.
+- Backup/clone migration preserved all 30 earlier tables unchanged. Four new tables; indexes for case list/search, entity targets and note/timeline history. No new dependency/service/port/environment.
+- Production is still 5469 until UI hosted CI passes and pinned updater succeeds. Take a fresh backup immediately before updating, keep 5469 as immediate rollback and retain additive case tables. Do not seed demonstration cases in production. Privileged live CRUD remains unverified without an existing production key; do not rotate credentials solely for tests.
+- Cases remain full-administrator-only, single-assignee and bounded to 100 related records/latest 50 notes/timeline. Multiple assignees/delegated grants, unlink workflow, history paging, case appeals/report assignment and case retention administration remain unfinished. See MODERATION-CASES.md.
+- Next after verifying release: fix permanent account login-name/display-name separation and bounded real name history; then granular platform capabilities, unified warning acknowledgment/appeals and remaining moderation/report workflows. Preserve identities, hashes, memberships and all records.
