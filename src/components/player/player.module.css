@@ -510,3 +510,6 @@
 .bulkRoomActions { flex-wrap: wrap; flex-shrink: 0; }
 .bulkRoomActions button { min-height: 44px; white-space: normal; }
 .messageSelection { width: 24px; height: 24px; flex: none; accent-color: var(--accent); }
+
+.historySlot { flex: 0 1 auto; min-height: 0; max-height: 45%; overflow: auto; }
+.historySlot > button { min-height: 44px; padding: .5rem .75rem; }

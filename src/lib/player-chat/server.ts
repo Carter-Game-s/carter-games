@@ -1,3 +1,9 @@
+import { warningHistorySchema } from "./warning-schema";
+import {
+  recordWarning,
+  recordWarningClear,
+  type WarningActor,
+} from "./warning-history";
 import { moderatorPermissionSchema } from "./moderator-permissions";
 import {
   nameHistorySchema,
@@ -125,6 +131,7 @@ export function db() {
     ${moderationCaseSchema}
     ${nameHistorySchema}
     ${moderatorPermissionSchema}
+    ${warningHistorySchema}
     COMMIT;
   `);
   } catch (error) {
@@ -174,6 +181,7 @@ export function session(id: string) {
         `DELETE FROM players WHERE seen<? AND mute<? AND ban<?
       AND id NOT IN (SELECT user FROM reports WHERE resolved=0)
       AND id NOT IN (SELECT user FROM player_accounts)
+      AND id NOT IN (SELECT target FROM community_warning_history)
       AND id NOT IN (SELECT owner FROM player_chat_rooms)
       AND id NOT IN (SELECT user FROM community_room_members)
       AND id NOT IN (SELECT first FROM community_relationships)
@@ -918,7 +926,12 @@ export function review(includePrivate = true) {
   };
 }
 
-export function moderate(action: string, target: unknown, value: unknown) {
+export function moderate(
+  action: string,
+  target: unknown,
+  value: unknown,
+  actor?: WarningActor,
+) {
   const now = Date.now();
   let auditTarget = String(target ?? "").slice(0, 36);
   if (action === "community-role") {
@@ -1093,15 +1106,11 @@ export function moderate(action: string, target: unknown, value: unknown) {
       auditTarget = player.name + " · saved label cleared";
     } else if (action === "warn") {
       const warning = clean(value, 250);
-      db()
-        .prepare(
-          "INSERT INTO player_warnings(user,text,created) VALUES(?,?,?) ON CONFLICT(user) DO UPDATE SET text=excluded.text,created=excluded.created",
-        )
-        .run(player.id, warning, now);
+      recordWarning(player.id, warning, now, actor);
       for (const listener of listeners)
         if (listener.user === player.id) listener.send("warning", warning);
     } else if (action === "clear-warning") {
-      db().prepare("DELETE FROM player_warnings WHERE user=?").run(player.id);
+      recordWarningClear(player.id, now, actor);
       for (const listener of listeners)
         if (listener.user === player.id) listener.send("warning", null);
     } else if (action === "note") {

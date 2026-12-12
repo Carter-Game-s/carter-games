@@ -1,4 +1,8 @@
 import {
+  ownWarningHistory,
+  administrativeWarningHistory,
+} from "@/lib/player-chat/warning-history";
+import {
   moderatorPermissions,
   permissionRoster,
   permissionProfile,
@@ -102,6 +106,22 @@ export async function GET(request: Request) {
   if (new URL(request.url).searchParams.get("capability-health") === "1")
     return json({ protocol: "moderator-capabilities-v1" });
   const user = authenticatedPlayer(request);
+  if (new URL(request.url).searchParams.has("my-warnings")) {
+    if (!user) return json({ error: "Player access is unavailable." }, 403);
+    if (!allowRequest("own-warning-history:" + user.id, 30))
+      return json({ error: "Slow down." }, 429);
+    const before = new URL(request.url).searchParams.get("before");
+    try {
+      return json(
+        ownWarningHistory(
+          request,
+          before === null ? {} : { before: Number(before) },
+        ),
+      );
+    } catch (error) {
+      return json({ error: (error as Error).message }, 400);
+    }
+  }
   if (!user || user.ban > Date.now())
     return json({ error: "Player access is unavailable." }, 403);
   const params = new URL(request.url).searchParams;
@@ -207,7 +227,13 @@ export async function POST(request: Request) {
         !!moderator &&
         moderator.ban <= Date.now() &&
         isCommunityModerator(moderator.id);
-      if (communityModerator) assertCommunityAction(moderator!, "access");
+      if (communityModerator) {
+        try {
+          assertCommunityAction(moderator!, "access");
+        } catch {
+          return json({ error: "Moderator access is restricted." }, 403);
+        }
+      }
       if (!fullAdmin && !communityModerator) {
         if (!allowRequest("player-chat-admin-denied:" + ip, 12))
           return json({ error: "Slow down." }, 429);
@@ -245,7 +271,7 @@ export async function POST(request: Request) {
       const actor = authenticatedPlayer(request)?.id ?? "key-administrator";
       if (
         communityModerator &&
-        ["mute", "unmute", "warn"].includes(action) &&
+        ["mute", "unmute", "warn", "warning-history"].includes(action) &&
         typeof data.target === "string" &&
         isCommunityModerator(data.target)
       )
@@ -256,6 +282,13 @@ export async function POST(request: Request) {
           },
           403,
         );
+      if (action === "warning-history") {
+        if (!allowRequest("admin-warning-history:" + actor, 30))
+          return json({ error: "Slow down." }, 429);
+        return json(
+          administrativeWarningHistory(request, data.target, data.value),
+        );
+      }
       if (action === "moderator-permission-roster")
         return json(permissionRoster(request, data.value));
       if (action === "moderator-permission-profile")
@@ -379,7 +412,11 @@ export async function POST(request: Request) {
       if (action === "restriction-issue") issueRestriction(actor, data.value);
       else if (action === "restriction-revoke")
         revokeRestriction(actor, data.target, data.value);
-      else if (action) moderate(action, data.target, data.value);
+      else if (action)
+        moderate(action, data.target, data.value, {
+          id: actor,
+          kind: fullAdmin ? "administrator" : "moderator",
+        });
       return json({
         ...review(fullAdmin),
         viewerRole: communityModerator ? "community_moderator" : "admin",

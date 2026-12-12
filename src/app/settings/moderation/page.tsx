@@ -1,5 +1,9 @@
 "use client";
 import dynamic from "next/dynamic";
+const WarningHistory = dynamic(
+  () => import("@/components/player/warning-history"),
+  { loading: () => <p role="status">Loading warning history…</p> },
+);
 const RelationshipWorkspace = dynamic(
   () => import("@/components/player/relationship-workspace"),
   { loading: () => <p role="status">Loading relationship workspace…</p> },
@@ -813,6 +817,18 @@ export default function ModerationPage() {
                           onChange={(e) => setPrivateText(e.target.value)}
                         />
                       </label>
+                      {canAction("warning-history") &&
+                        !(
+                          overview.viewerRole === "community_moderator" &&
+                          chosen.role === "community_moderator"
+                        ) && (
+                          <WarningHistory
+                            key={chosen.id}
+                            target={chosen.id}
+                            moderatorKey={key}
+                            version={overview.audit[0]?.created ?? 0}
+                          />
+                        )}
                       {overview.notes
                         .filter((n) => n.user === chosen.id)
                         .map((n) => (

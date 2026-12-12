@@ -1,4 +1,8 @@
 "use client";
+import dynamic from "next/dynamic";
+const WarningHistory = dynamic(() => import("./warning-history"), {
+  loading: () => <p role="status">Loading warning history…</p>,
+});
 import { reconcileRoomMessages } from "@/lib/player-chat/message-reconciliation";
 import { RoomTools } from "./room-tools";
 import { RoomDirectory } from "./room-directory";
@@ -86,6 +90,8 @@ export function GlobalChat({
   const [name, setName] = useState("");
   const [registered, setRegistered] = useState(false);
   const [loginName, setLoginName] = useState("");
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [warningHistoryVersion, setWarningHistoryVersion] = useState(0);
   const [accountOpen, setAccountOpen] = useState(false);
   const [accountMode, setAccountMode] = useState<"register" | "login">(
     "register",
@@ -344,9 +350,10 @@ export function GlobalChat({
           }
           void loadRooms().catch(() => {});
         });
-        stream.addEventListener("warning", ({ data }) =>
-          setWarning(JSON.parse(data)),
-        );
+        stream.addEventListener("warning", ({ data }) => {
+          setWarning(JSON.parse(data));
+          setWarningHistoryVersion((value) => value + 1);
+        });
         stream.addEventListener("purged", ({ data }) => {
           if (activeRoomRef.current) return;
           const removed = new Set<number>(JSON.parse(data));
@@ -840,6 +847,7 @@ export function GlobalChat({
   async function logoutAccount() {
     if (accountBusy) return;
     setAccountBusy(true);
+    setHistoryOpen(false);
     try {
       await act("logout");
       window.location.reload();
@@ -942,6 +950,14 @@ export function GlobalChat({
               </button>
               <button
                 onClick={() => {
+                  setHistoryOpen((value) => !value);
+                  setMenu(false);
+                }}
+              >
+                Warning history
+              </button>
+              <button
+                onClick={() => {
                   setRules(true);
                   setMenu(false);
                 }}
@@ -957,6 +973,14 @@ export function GlobalChat({
               >
                 Report a message
               </button>
+            </div>
+          )}
+          {historyOpen && (
+            <div className={styles.historySlot}>
+              <button type="button" onClick={() => setHistoryOpen(false)}>
+                Close warning history
+              </button>
+              <WarningHistory key={userId} version={warningHistoryVersion} />
             </div>
           )}
           {accountOpen && (
