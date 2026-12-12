@@ -374,6 +374,26 @@ export function roomHistory(
       .all(r.id, before) as RoomMessage[]
   ).reverse();
 }
+// Reconcile only IDs already held by this viewer; never disclose another room's IDs.
+export function visibleRoomMessages(
+  user: Actor,
+  roomId: unknown,
+  input: string,
+) {
+  const r = assertRoomAccess(user, roomId);
+  if (input.length > 3740 || (input && !/^\d+(,\d+)*$/.test(input)))
+    throw new Error("Invalid known message IDs.");
+  const ids = input ? input.split(",").map(Number) : [];
+  if (ids.length > 220 || ids.some((id) => !Number.isSafeInteger(id) || id < 1))
+    throw new Error("Invalid known message IDs.");
+  if (!ids.length) return [];
+  return db()
+    .prepare(
+      `SELECT id FROM player_chat_room_messages m WHERE room=? AND id IN (${ids.map(() => "?").join(",")}) AND NOT EXISTS(SELECT 1 FROM community_room_hidden h WHERE h.message=m.id)`,
+    )
+    .all(r.id, ...ids)
+    .map((row) => Number(row.id));
+}
 export function postRoomMessage(
   user: { id: string; name: string; mute: number },
   roomId: unknown,
@@ -810,6 +830,38 @@ export function manageRoom(
         throw new Error("Report not found.");
       audit(actor, "room-report-reviewed", r.id, reason, { report, status });
     });
+  } else if (action === "delete-messages") {
+    requireRoom(actor, r.id, "delete-messages");
+    const ids = data.messages;
+    if (
+      !Array.isArray(ids) ||
+      !ids.length ||
+      ids.length > 50 ||
+      ids.some((id) => !Number.isSafeInteger(id) || id < 1) ||
+      new Set(ids).size !== ids.length
+    )
+      throw new Error("Select 1–50 distinct room messages.");
+    transaction(() => {
+      const count = db()
+        .prepare(
+          `SELECT count(*) AS n FROM player_chat_room_messages WHERE room=? AND id IN (${ids.map(() => "?").join(",")})`,
+        )
+        .get(r.id, ...ids);
+      if (Number(count?.n) !== ids.length)
+        throw new Error("A selected message does not belong to this room.");
+      const hide = db().prepare(
+        "INSERT OR IGNORE INTO community_room_hidden(message,room,actor,created) VALUES(?,?,?,?)",
+      );
+      const now = Date.now();
+      for (const id of ids) hide.run(id, r.id, actor.id, now);
+      db()
+        .prepare(
+          `UPDATE community_room_settings SET pinned=NULL WHERE room=? AND pinned IN (${ids.map(() => "?").join(",")})`,
+        )
+        .run(r.id, ...ids);
+      audit(actor, "room-delete-messages", r.id, reason, { messages: ids });
+    });
+    broadcast("room-messages-deleted", { room: r.id, messages: ids });
   } else if (action === "delete-message" || action === "pin") {
     requireRoom(actor, r.id, action === "pin" ? "pin" : "delete-messages");
     const message = Number(data.message);

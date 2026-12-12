@@ -4,6 +4,7 @@ import {
   session,
   subscribe,
   selectRoomConnection,
+  db,
 } from "@/lib/player-chat/server";
 import { issueSession } from "@/lib/player-chat/auth";
 import {
@@ -34,7 +35,8 @@ it("keeps private messages out of outsider streams and revokes live access on a 
       const controller = new AbortController(),
         token = issueSession(user.id),
         request = new Request(
-          "http://localhost/api/player-chat?protocol=rooms-v2",
+          "http://localhost/api/player-chat?protocol=rooms-v2" +
+            (user.id === owner.id ? "&batch=1" : ""),
           {
             headers: { cookie: `player-chat-id=${token}` },
             signal: controller.signal,
@@ -90,6 +92,29 @@ it("keeps private messages out of outsider streams and revokes live access on a 
     postRoomMessage(owner, room.id, "Authorized live exchange", randomUUID());
     await new Promise((r) => setTimeout(r, 20));
     expect(observers[1].frames.join("")).toContain("Authorized live exchange");
+    const selected = ["Batch first", "Batch second"].map((text) =>
+      Number(
+        db()
+          .prepare(
+            "INSERT INTO player_chat_room_messages(room,user,name,text,created,nonce) VALUES(?,?,?,?,?,?)",
+          )
+          .run(room.id, owner.id, owner.name, text, Date.now(), randomUUID())
+          .lastInsertRowid,
+      ),
+    );
+    manageRoom(owner, room.id, "delete-messages", {
+      messages: selected,
+      reason: "Verified private batch removal",
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(observers[0].frames.join("")).toContain(
+      "event: room-messages-deleted",
+    );
+    expect(observers[1].frames.join("")).not.toContain(
+      "event: room-messages-deleted",
+    );
+    for (const message of selected)
+      expect(observers[1].frames.join("")).toContain(`"message":${message}`);
     manageRoom(owner, room.id, "ban", {
       target: outsider.id,
       minutes: 15,

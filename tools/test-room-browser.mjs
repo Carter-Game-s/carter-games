@@ -1,12 +1,46 @@
 // Destructive room checks use an isolated loopback database, never live conversations.
 import assert from "node:assert/strict";
+import http from "node:http";
 import { randomUUID } from "node:crypto";
 import { chromium } from "playwright";
-const base = process.env.COMMUNITY_TEST_URL || "http://127.0.0.1:3190";
+const upstream = process.env.COMMUNITY_TEST_URL || "http://127.0.0.1:3190";
 assert(
-  ["127.0.0.1", "localhost"].includes(new URL(base).hostname),
+  ["127.0.0.1", "localhost"].includes(new URL(upstream).hostname),
   "Use isolated loopback staging.",
 );
+// A loopback-only transport proxy can terminate a real SSE connection. Chromium's
+// offline toggle alone does not reliably interrupt an already-open event stream.
+let blockedCookie = "";
+const streams = new Map();
+const proxy = http.createServer((request, response) => {
+  const cookie = request.headers.cookie || "";
+  const stream = new URL(request.url, upstream).searchParams.has("protocol");
+  if (stream && blockedCookie && cookie.includes(blockedCookie)) {
+    response.writeHead(503);
+    response.end();
+    return;
+  }
+  const forward = http.request(
+    new URL(request.url, upstream),
+    { method: request.method, headers: request.headers },
+    (incoming) => {
+      response.writeHead(incoming.statusCode, incoming.headers);
+      incoming.pipe(response);
+    },
+  );
+  forward.on("error", () => {
+    if (!response.headersSent) response.writeHead(502);
+    response.end();
+  });
+  response.on("close", () => {
+    forward.destroy();
+    streams.delete(response);
+  });
+  if (stream) streams.set(response, { cookie, forward });
+  request.pipe(forward);
+});
+await new Promise((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+const base = "http://127.0.0.1:" + proxy.address().port;
 const browser = await chromium.launch({
   executablePath: process.env.PW_BROWSER_PATH || undefined,
   args: ["--no-sandbox"],
@@ -30,7 +64,11 @@ try {
         );
         const page = await context.newPage();
         pages.push(page);
-        page.on("dialog", (d) => d.accept());
+        page.on("dialog", (d) =>
+          d.type() === "prompt"
+            ? d.accept("Reviewed isolated bulk removal")
+            : d.accept(),
+        );
         await page.goto(base + "/games", { waitUntil: "domcontentloaded" });
         const launcher = page.getByRole("button", {
           name: "Global Chat",
@@ -164,6 +202,102 @@ try {
       await a
         .getByText("After scoped revocation " + name, { exact: true })
         .waitFor();
+      // Exercise real selection controls and two-session removal, not just HTTP status.
+      assert.equal(
+        await b
+          .getByRole("button", { name: "Select messages", exact: true })
+          .count(),
+        0,
+      );
+      const history = await (
+        await a.request.get(base + "/api/player-chat?room=" + room)
+      ).json();
+      assert.equal(
+        (
+          await api(b, {
+            op: "room-manage",
+            room,
+            action: "delete-messages",
+            settings: {
+              messages: history.messages.map((m) => m.id),
+              reason: "Unauthorized member test",
+            },
+          })
+        ).status,
+        400,
+      );
+      await a
+        .getByRole("button", { name: "Select messages", exact: true })
+        .click();
+      for (const message of history.messages)
+        await a
+          .getByLabel("Select room message " + message.id, { exact: true })
+          .check();
+      await a
+        .getByRole("button", { name: "Remove selected messages", exact: true })
+        .click();
+      for (const page of [a, b]) {
+        await page
+          .getByText("Private browser exchange " + name, { exact: true })
+          .waitFor({ state: "detached" });
+        await page
+          .getByText("After scoped revocation " + name, { exact: true })
+          .waitFor({ state: "detached" });
+      }
+      const recoveryText = "Reconnect deletion recovery " + name;
+      assert.equal(
+        (
+          await api(a, {
+            op: "room-send",
+            room,
+            text: recoveryText,
+            nonce: randomUUID(),
+          })
+        ).status,
+        200,
+      );
+      await b.getByText(recoveryText, { exact: true }).waitFor();
+      const recoveryHistory = await (
+        await a.request.get(base + "/api/player-chat?room=" + room)
+      ).json();
+      const recoveryId = recoveryHistory.messages.find(
+        (m) => m.text === recoveryText,
+      ).id;
+      blockedCookie = (await contexts[1].cookies()).find(
+        (cookie) => cookie.name === "player-chat-id",
+      ).value;
+      for (const [response, entry] of streams)
+        if (entry.cookie.includes(blockedCookie)) {
+          entry.forward.destroy();
+          response.destroy();
+        }
+      await b.getByText(/^Reconnecting… ·/).waitFor();
+      assert.equal(
+        (
+          await api(a, {
+            op: "room-manage",
+            room,
+            action: "delete-messages",
+            settings: {
+              messages: [recoveryId],
+              reason: "Test missed event recovery",
+            },
+          })
+        ).status,
+        200,
+      );
+      assert.equal(await b.getByText(recoveryText, { exact: true }).count(), 1);
+      blockedCookie = "";
+      await b
+        .getByText(/^Connected ·/)
+        .waitFor({ timeout: 30000 });
+      await b
+        .getByText(recoveryText, { exact: true })
+        .waitFor({ state: "detached", timeout: 30000 });
+      console.log(
+        mobile ? "mobile" : "desktop",
+        "bulk selection/removal, member denial and missed-deletion reconnect recovery passed",
+      );
       await a
         .getByRole("combobox", { name: /^Member/ })
         .selectOption(member.id);
@@ -256,9 +390,12 @@ try {
         "private discovery/history/send denial; fragment invitation; two-user exchange; scoped mute/revoke; moderator assignment; ban revocation; archive/delete passed",
       );
     } finally {
+      blockedCookie = "";
       for (const context of contexts) await context.close();
     }
   }
 } finally {
   await browser.close();
+  proxy.closeAllConnections();
+  await new Promise((resolve) => proxy.close(resolve));
 }

@@ -72,6 +72,7 @@ import {
   listRooms,
   postRoomMessage,
   roomHistory,
+  visibleRoomMessages,
 } from "@/lib/player-chat/rooms";
 import { agreementVersion } from "@/lib/player-chat/rules";
 
@@ -135,6 +136,15 @@ export async function GET(request: Request) {
         selectRoomConnection(user, request, params.get("connection"), room);
       return json({
         messages,
+        ...(params.has("known")
+          ? {
+              visibleKnown: visibleRoomMessages(
+                user,
+                room,
+                params.get("known")!,
+              ),
+            }
+          : {}),
         permissions: roomCapabilities(user, room),
         pinned: pinnedRoomMessage(user, room),
       });

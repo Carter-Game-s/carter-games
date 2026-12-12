@@ -1,4 +1,5 @@
 "use client";
+import { reconcileRoomMessages } from "@/lib/player-chat/message-reconciliation";
 import { RoomTools } from "./room-tools";
 import { RoomDirectory } from "./room-directory";
 import type { PublicRoom, RoomVisibility } from "@/lib/player-chat/room-types";
@@ -61,6 +62,13 @@ export function GlobalChat({
   const composer = useRef<HTMLTextAreaElement>(null);
   const [open, setOpen] = useState(initialOpen);
   const [messages, setMessages] = useState<PlayerMessage[]>([]);
+  const messagesRef = useRef<PlayerMessage[]>([]);
+  const hiddenRoomMessages = useRef(new Set<number>());
+  const [bulkSelecting, setBulkSelecting] = useState(false);
+  const [bulkIds, setBulkIds] = useState<number[]>([]);
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
   const [online, setOnline] = useState(0);
   const [unread, setUnread] = useState(0);
   const [room, setRoom] = useState<RoomControls>({
@@ -182,7 +190,7 @@ export function GlobalChat({
           setNote(
             "An older guest session expired during a security update. Saved accounts can sign in to restore access.",
           );
-        stream = new EventSource(endpoint + "?protocol=rooms-v2");
+        stream = new EventSource(endpoint + "?protocol=rooms-v2&batch=1");
         stream.onopen = () => setState("Connected");
         stream.onerror = () => setState("Reconnecting…");
         stream.addEventListener("snapshot", ({ data }) => {
@@ -278,12 +286,31 @@ export function GlobalChat({
           if (!showing.current) setUnread((n) => n + 1);
           else if (!follow.current) setPending((n) => n + 1);
         });
+        const removeRoomMessages = (room: string, ids: number[]) => {
+          if (room !== activeRoomRef.current) return;
+          for (const id of ids) hiddenRoomMessages.current.add(id);
+          while (hiddenRoomMessages.current.size > 440)
+            hiddenRoomMessages.current.delete(
+              hiddenRoomMessages.current.values().next().value!,
+            );
+          setMessages((items) =>
+            items.filter((item) => !hiddenRoomMessages.current.has(item.id)),
+          );
+          setBulkIds((items) => items.filter((id) => !ids.includes(id)));
+          setRoomPinned((item) =>
+            item && ids.includes(item.id) ? null : item,
+          );
+        };
         stream.addEventListener("room-message-deleted", ({ data }) => {
           const update = JSON.parse(data) as { room: string; message: number };
-          if (update.room === activeRoomRef.current)
-            setMessages((items) =>
-              items.filter((item) => item.id !== update.message),
-            );
+          removeRoomMessages(update.room, [update.message]);
+        });
+        stream.addEventListener("room-messages-deleted", ({ data }) => {
+          const update = JSON.parse(data) as {
+            room: string;
+            messages: number[];
+          };
+          removeRoomMessages(update.room, update.messages);
         });
         stream.addEventListener("room-updated", () => {
           setRoomSync((n) => n + 1);
@@ -302,6 +329,13 @@ export function GlobalChat({
           const update = JSON.parse(data) as { room: string };
           if (update.room === activeRoomRef.current) {
             needsMainHistory.current = true;
+            activeRoomRef.current = "";
+            messagesRef.current = [];
+            hiddenRoomMessages.current.clear();
+            setBulkSelecting(false);
+            setBulkIds([]);
+            setRoomCapabilities([]);
+            setRoomPinned(null);
             setActiveRoom("");
             setMessages([]);
             setError(
@@ -328,6 +362,13 @@ export function GlobalChat({
         stream.addEventListener("room-deleted", ({ data }) => {
           if (activeRoomRef.current === JSON.parse(data)) {
             needsMainHistory.current = true;
+            activeRoomRef.current = "";
+            messagesRef.current = [];
+            hiddenRoomMessages.current.clear();
+            setBulkSelecting(false);
+            setBulkIds([]);
+            setRoomCapabilities([]);
+            setRoomPinned(null);
             setActiveRoom("");
             setMessages([]);
             setOlder(true);
@@ -422,8 +463,11 @@ export function GlobalChat({
     const refresh = async () => {
       try {
         if (!activeRoom && !needsMainHistory.current) return;
+        const known = activeRoom
+          ? messagesRef.current.map((item) => item.id)
+          : [];
         const url = activeRoom
-          ? `${endpoint}?room=${encodeURIComponent(activeRoom)}&connection=${encodeURIComponent(connection.current)}`
+          ? `${endpoint}?room=${encodeURIComponent(activeRoom)}&connection=${encodeURIComponent(connection.current)}&known=${known.join(",")}`
           : `${endpoint}?before=${Number.MAX_SAFE_INTEGER}&connection=${encodeURIComponent(connection.current)}`;
         const response = await fetch(url, {
           signal: controller.signal,
@@ -435,16 +479,23 @@ export function GlobalChat({
         if (controller.signal.aborted || activeRoomRef.current !== activeRoom)
           return;
         setMessages((items) =>
-          [
-            ...new Map(
-              [...(body.messages as PlayerMessage[]), ...items].map((item) => [
-                item.id,
-                item,
-              ]),
-            ).values(),
-          ]
-            .sort((a, b) => a.id - b.id)
-            .slice(-220),
+          activeRoom
+            ? reconcileRoomMessages(
+                items,
+                body.messages,
+                known,
+                Array.isArray(body.visibleKnown) ? body.visibleKnown : known,
+                hiddenRoomMessages.current,
+              )
+            : [
+                ...new Map(
+                  [...items, ...(body.messages as PlayerMessage[])].map(
+                    (item) => [item.id, item],
+                  ),
+                ).values(),
+              ]
+                .sort((a, b) => a.id - b.id)
+                .slice(-220),
         );
         if (!activeRoom) needsMainHistory.current = false;
         setOlder((body.messages as PlayerMessage[]).length >= 35);
@@ -521,6 +572,11 @@ export function GlobalChat({
 
   function selectRoom(id: string) {
     needsMainHistory.current = !id;
+    activeRoomRef.current = id;
+    messagesRef.current = [];
+    hiddenRoomMessages.current.clear();
+    setBulkSelecting(false);
+    setBulkIds([]);
     setActiveRoom(id);
     setRoomCapabilities([]);
     setRoomPinned(null);
@@ -550,15 +606,20 @@ export function GlobalChat({
       const { messages: page } = (await response.json()) as {
         messages: PlayerMessage[];
       };
-      if (!list.current) return;
+      if (!list.current || activeRoomRef.current !== activeRoom) return;
       restore.current = {
         height: list.current.scrollHeight,
         top: list.current.scrollTop,
       };
       setMessages((current) =>
-        [...page.filter((m) => m.id < (current[0]?.id ?? 0)), ...current].slice(
-          -220,
-        ),
+        [
+          ...page.filter(
+            (m) =>
+              m.id < (current[0]?.id ?? 0) &&
+              (!activeRoom || !hiddenRoomMessages.current.has(m.id)),
+          ),
+          ...current,
+        ].slice(-220),
       );
       setOlder(page.length === 35 && messages.length + page.length < 220);
     } catch (error) {
@@ -1151,6 +1212,68 @@ export function GlobalChat({
               </button>
             )}
           </div>
+          {activeRoom && roomCapabilities.includes("delete-messages") && (
+            <div
+              className={`${styles.messageSearch} ${styles.bulkRoomActions}`}
+              role="group"
+              aria-label="Bulk room moderation"
+            >
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setBulkSelecting((value) => !value);
+                  setBulkIds([]);
+                }}
+              >
+                {bulkSelecting ? "Cancel selection" : "Select messages"}
+              </button>
+              {bulkSelecting && (
+                <>
+                  <span aria-live="polite">{bulkIds.length}/50 selected</span>
+                  <button
+                    type="button"
+                    disabled={busy || !bulkIds.length}
+                    onClick={async () => {
+                      const reason = window.prompt(
+                        "Reason for removing selected room messages (3–500 characters):",
+                      );
+                      if (
+                        !reason ||
+                        reason.trim().length < 3 ||
+                        reason.trim().length > 500
+                      )
+                        return;
+                      if (
+                        !window.confirm(
+                          `Remove ${bulkIds.length} selected messages from this room? Original records remain available for authorized review.`,
+                        )
+                      )
+                        return;
+                      setBusy(true);
+                      setError("");
+                      try {
+                        await act("room-manage", {
+                          room: activeRoom,
+                          action: "delete-messages",
+                          settings: { messages: bulkIds, reason },
+                        });
+                        setBulkIds([]);
+                        setBulkSelecting(false);
+                        setRoomSync((n) => n + 1);
+                      } catch (error) {
+                        setError((error as Error).message);
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    Remove selected messages
+                  </button>
+                </>
+              )}
+            </div>
+          )}
           <div
             ref={list}
             className={styles.messages}
@@ -1204,6 +1327,27 @@ export function GlobalChat({
                   }
                 >
                   <div className={styles.messageHead}>
+                    {bulkSelecting &&
+                      activeRoom &&
+                      roomCapabilities.includes("delete-messages") && (
+                        <input
+                          type="checkbox"
+                          className={styles.messageSelection}
+                          aria-label={`Select room message ${item.id}`}
+                          checked={bulkIds.includes(item.id)}
+                          disabled={
+                            busy ||
+                            (!bulkIds.includes(item.id) && bulkIds.length >= 50)
+                          }
+                          onChange={(event) =>
+                            setBulkIds((ids) =>
+                              event.target.checked
+                                ? [...ids, item.id]
+                                : ids.filter((id) => id !== item.id),
+                            )
+                          }
+                        />
+                      )}
                     <strong>{item.name}</strong>
                     <time
                       title={new Date(item.created).toLocaleString()}

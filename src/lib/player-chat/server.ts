@@ -45,6 +45,7 @@ type Listener = {
   session: string;
   room: string;
   subscriptionAware: boolean;
+  batchAware: boolean;
   user: string;
   send: (event: string, value: unknown) => void;
   close: () => void;
@@ -354,6 +355,7 @@ export function broadcast(event: string, data: unknown) {
   const roomEvent = [
     "room-message",
     "room-message-deleted",
+    "room-messages-deleted",
     "room-deleted",
     "room-cleared",
     "room-updated",
@@ -397,7 +399,12 @@ export function broadcast(event: string, data: unknown) {
       )
     : null;
   for (const listener of audience)
-    if (!blocked?.has(listener.user)) listener.send(event, data);
+    if (!blocked?.has(listener.user)) {
+      if (event === "room-messages-deleted" && !listener.batchAware) {
+        for (const message of (data as { messages: number[] }).messages)
+          listener.send("room-message-deleted", { room, message });
+      } else listener.send(event, data);
+    }
   if (event === "room-message") {
     const members = new Set(
       db()
@@ -493,6 +500,7 @@ export function subscribe(user: User, request: Request) {
         room: "",
         subscriptionAware:
           new URL(request.url).searchParams.get("protocol") === "rooms-v2",
+        batchAware: new URL(request.url).searchParams.get("batch") === "1",
         user: user.id,
         send(event, data) {
           if (ended) return;

@@ -505,3 +505,8 @@
 .communityControls { flex: 0 1 auto; min-height: 0; max-height: 45%; overflow: auto; overscroll-behavior: contain; }
 .communityControls .roomToolsBody,.communityControls .roomDirectory nav { max-height: 16rem; }
 .roomNotice { flex-shrink: 0; max-height: min(20dvh, 8rem); overflow: auto; }
+
+/* Keep bulk moderation usable on narrow screens and touch devices. */
+.bulkRoomActions { flex-wrap: wrap; flex-shrink: 0; }
+.bulkRoomActions button { min-height: 44px; white-space: normal; }
+.messageSelection { width: 24px; height: 24px; flex: none; accent-color: var(--accent); }
