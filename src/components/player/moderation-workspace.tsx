@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState, useRef } from "react";
+import { RoomMessageReview } from "./room-message-review";
 import { RoomTools } from "./room-tools";
 import type { RoomInfo } from "@/lib/player-chat/room-types";
 import styles from "./relationship-workspace.module.css";
@@ -234,6 +235,17 @@ export default function ModerationWorkspace({
               <>
                 <h3>{info.room.name}</h3>
                 <p>Platform administrator · access and actions are audited</p>
+                <RoomMessageReview
+                  key={info.room.id + "-messages"}
+                  room={info.room.id}
+                  request={(action, value) =>
+                    api(moderatorKey, action, value, info.room.id)
+                  }
+                  changed={() => {
+                    setRefresh((r) => r + 1);
+                    void inspect(info.room.id);
+                  }}
+                />
                 <RoomTools
                   key={info.room.id}
                   room={info.room}

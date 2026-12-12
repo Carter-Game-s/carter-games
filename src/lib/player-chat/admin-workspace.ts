@@ -1,5 +1,6 @@
 import { db, isAdmin } from "./server";
 import { authenticatedPlayer } from "./auth";
+import { assertRoomAccess } from "./rooms";
 function administrator(request: Request) {
   if (!isAdmin(request))
     throw new Error("Full administrator authorization required.");
@@ -76,6 +77,46 @@ export function administrativeAudit(request: Request, value: unknown) {
   audit(actor, "admin-audit-view", rows.length);
   return {
     events: rows,
+    next: more ? rows.at(-1)!.id : null,
+    asOf: Date.now(),
+  };
+}
+
+// Private evidence is loaded only for a documented, full-administrator review.
+export function administrativeRoomMessages(
+  request: Request,
+  roomId: unknown,
+  value: unknown,
+) {
+  const actor = administrator(request),
+    { data, before } = parameters(value);
+  const reason = typeof data.reason === "string" ? data.reason.trim() : "";
+  if (reason.length < 12 || reason.length > 500)
+    throw new Error("Describe the review purpose in 12–500 characters.");
+  const room = assertRoomAccess({ id: actor, platformAdmin: true }, roomId);
+  const rows = db()
+    .prepare(
+      `SELECT m.id,m.user,m.name,m.text,m.created,h.created AS hiddenAt,h.actor AS hiddenBy
+    FROM player_chat_room_messages m LEFT JOIN community_room_hidden h ON h.message=m.id
+    WHERE m.room=? AND m.id<? ORDER BY m.id DESC LIMIT 36`,
+    )
+    .all(room.id, before);
+  const more = rows.length > 35;
+  if (more) rows.pop();
+  db()
+    .prepare(
+      "INSERT INTO community_audit(actor,action,target,reason,created,result) VALUES(?,?,?,?,?,?)",
+    )
+    .run(
+      actor,
+      "admin-room-messages-view",
+      room.id,
+      reason,
+      Date.now(),
+      JSON.stringify({ count: rows.length, before }),
+    );
+  return {
+    messages: rows,
     next: more ? rows.at(-1)!.id : null,
     asOf: Date.now(),
   };

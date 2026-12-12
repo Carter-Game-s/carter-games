@@ -16,6 +16,7 @@ import {
 import {
   administrativeRooms,
   administrativeAudit,
+  administrativeRoomMessages,
 } from "@/lib/player-chat/admin-workspace";
 import {
   relationshipGraph,
@@ -282,7 +283,11 @@ export async function POST(request: Request) {
           return json({ detail: linkCase(request, data.value) });
         return json({ error: "Unknown case action." }, 400);
       }
-      if (action === "admin-room-inspect" || action === "admin-room-action") {
+      if (
+        action === "admin-room-inspect" ||
+        action === "admin-room-action" ||
+        action === "admin-room-messages"
+      ) {
         if (!fullAdmin)
           return json(
             { error: "Full administrator authorization required." },
@@ -290,6 +295,10 @@ export async function POST(request: Request) {
           );
         if (!allowRequest("community-room-admin:" + actor, 60))
           return json({ error: "Slow down." }, 429);
+        if (action === "admin-room-messages")
+          return json(
+            administrativeRoomMessages(request, data.target, data.value),
+          );
         if (action === "admin-room-inspect")
           return json({
             info: roomInfo({ id: actor, platformAdmin: true }, data.target),

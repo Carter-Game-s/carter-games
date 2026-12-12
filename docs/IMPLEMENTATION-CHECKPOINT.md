@@ -1,15 +1,19 @@
 # Carter Games community overhaul — resume checkpoint
 
-Updated December 11, 2026. Preserve current design, all production data/secrets, existing services and rollback releases. Continue implementation; the overall task is not complete.
+Updated December 12, 2026. Preserve current design, all production data/secrets, existing services and rollback releases. Continue implementation; the overall task is not complete.
 
 ## Current verified production
 
-- Production: 79e1a1669c88d3c68adbefd0692814be2e589ab7; check master for newer source-only milestones.
-- Active release: /opt/carter-games-production/releases/79e1a1669c88.1hhPLS.
+- Production: af124aa458b5d1dd8c172a69a165f5e52f9efbc5; check master for newer source-only milestones.
+- Active release: /opt/carter-games-production/releases/af124aa458b5.RMeMNT.
 - Earlier critical release: e54131b7ed85087e3adab0dfefb57918a6539bbe.
-- GitHub runs 48654003930 and 48656735744 passed.
+- Current hosted CI48902390655 passed255 tests/45 files plus lint/types/build. Live desktop/mobile gameplay and owned-private room/bulk moderation passed.
 - Production idle chat: zero requests/connections before activation. Initial JS 232047→225969 bytes. After activation 233234 bytes. No broad page-speed improvement claim.
 - Real Cookie Clicker save/input/reload and native/packed 2048 input/reload passed desktop/mobile after both releases.
+
+Current rollback floor: 1d2521482c829492d89d38801c70d5df597b1c07 or newer, with capability enforcement and private-room access controls. Permission editing is enabled; never roll back to capability-unaware code with community APIs enabled. Retain all additive tables, identity guard and data. Older instructions below are historical and superseded by this floor.
+
+Current SOURCE ONLY: purpose-gated full-administrator room-message review, bounded evidence pagination and scoped bulk actions in the Rooms inspector. Four new security/evidence tests passed; final serial full suite259/46 files passed after the initial overloaded inventory timeout. Lint/types/build, actual desktop/mobile administrator workflows and actual staging restart persistence passed. Commit/hosted CI/deployment next. See the latest dated entries and /opt/carter-games-production/PROGRESS.md for exact commands/logs. Overall overhaul remains incomplete; no physical Safari/Android or privileged production CRUD is claimed.
 
 ## Room release deployed and verified
 
@@ -179,3 +183,19 @@ Source milestone ready for commit: existing room delete-messages grant now suppo
 Full local suite254/44 files passed, plus new reconnect integration test and final targeted7/3 files passed (expected hosted255/45). Lint/types/production build passed. Actual staging desktop/mobile three-context tests passed selection/removal, member API denial, actual interrupted SSE/missed-event recovery, private discovery/invites/messaging/mute/revoke/moderator/ban/archive/delete and keyboard-sized/landscape bounds (/tmp/carter-bulk-browser-final.log). Test harness first used an exact status locator that missed appended online counts; corrected; actual TCP interruption now verified through a temporary loopback-only proxy. Fresh desktop/mobile global relationship graph regression passed (/tmp/carter-bulk-graph-regression.log). No new dependencies/schema/ports in production.
 
 Commit/push, hosted CI and pinned deployment next. Production remains healthy1d25214, permission editing enabled with no grants changed. Retain that capability-aware rollback floor. Next development: protected paginated room-message review in administrator inspector, with purpose/reason, private access audit, hidden evidence labels and scoped bulk actions. Then warnings/appeals/report/case and broader role hierarchy requirements remain.
+
+
+## December 12, 00:08 UTC — room bulk release verified in production
+
+af124aa458b5d1dd8c172a69a165f5e52f9efbc5 active at releases/af124aa458b5.RMeMNT. Hosted CI48902390655 passed255 tests/45 files, lint/types/build. Backup backups/room-bulk-20261212T000203Z verified; updater migration/integrity succeeded. Exact revision, active/enabled service, HTTPS200, capability protocol, retained ready1 and DB quick_check passed; no production error-level journal entries. Live owned-private desktop/mobile selection/bulk removal, ordinary member API denial, multi-session messaging/access/invites/moderation/archive/delete and keyboard-sized/landscape bounds passed (/tmp/carter-bulk-live-rooms.log). Live CookieClicker input/save/reload, native2048 invalid-save recovery/directional input and packed2048 play/reload passed desktop/mobile (/tmp/carter-bulk-live-gameplay.log). Actual dropped-SSE/missed-delete recovery passed staging, not claimed as a destructive public-network test. No staff grants altered. Immediate rollback1d25214 remains capability-aware; retain all DB data.
+
+Dashboard message review remains SOURCE ONLY. Lint/types passed; new4 private-evidence authorization/purpose/pagination/audit/scope tests passed. Full suite currently encountered existing 5-second inventory-fixture timeout under overlapping validation load; no timeout/check changed. Complete current run, then build staging, run tools/test-admin-workspace-browser.mjs and rerun full suite serially before commit. No production migration for this batch. Do not deploy until these tests pass.
+
+
+## December 12, 00:21 UTC — audited room-message review verified, ready for release
+
+Full-administrator Rooms inspector now has explicit purpose-gated private message review, cursor-based35-row pages, close/clear behavior, stable author/message IDs, server timestamps and labeled retained removal evidence. Scoped selected-message removal uses the existing atomic room handler, confirms intent/reason and reauthorizes the evidence view. Private reads are independently full-admin authorized, rate limited and audited with purpose/cursor/count; no content copied into access logs, no credential/session/reporter fields returned and no implicit membership/invitation/read-marker effects.
+
+Final serial suite259 tests/46 files passed (/tmp/carter-message-review-tests-serial.log); unchanged inventory fixture passed2.683s. Initial overloaded run258passed/one inventory timeout was resolved by serial scheduling, no check disabled or timeout raised. Lint/types/production build passed. Desktop/mobile actual inspector purpose gating, removal, hidden labels, close/privacy, existing pause/revoke/direct-send enforcement, audit filtering and outsider denial passed (/tmp/carter-message-review-browser.log). Actual staging process restart preserved opaque owner session/private membership/original message IDs/text/timestamps and hidden evidence actor/time (/tmp/carter-message-review-restart.log). Common changed-source credential-pattern scan and diff whitespace review passed. No dependencies/schema/env/service/port changes. See ADMIN-ROOM-MESSAGES.md.
+
+Next: commit/push this verified batch, hosted CI, fresh private backup, pinned updater deployment, exact revision/service/HTTPS/protocol and denied API checks, then live gameplay and owned-private room regression. Production remains healthyaf124aa until activation; keep af124aa as immediate rollback and capability-aware1d25214 as minimum floor. Privileged live root CRUD and physical Safari/Android remain unverified. Next implementation after release: bounded pagination of older case notes/timeline (currently latest50 only), then remaining warning acknowledgment/appeals, report/case collaboration and broader platform role hierarchy. Do not mark the overall overhaul complete.

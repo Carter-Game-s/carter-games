@@ -114,6 +114,74 @@ try {
         .count(),
       0,
     );
+    const review = inspector.getByRole("region", {
+      name: "Room message review",
+    });
+    assert.equal(
+      await review
+        .getByRole("button", { name: "Review room messages", exact: true })
+        .isDisabled(),
+      true,
+    );
+    assert.equal(
+      await review
+        .getByText("The independently scoped room pause is revoked", {
+          exact: true,
+        })
+        .count(),
+      0,
+    );
+    await review
+      .getByLabel("Message review reason", { exact: true })
+      .fill("Authorized review of isolated reported room messages.");
+    await review
+      .getByRole("button", { name: "Review room messages", exact: true })
+      .click();
+    await review
+      .getByText("The independently scoped room pause is revoked", {
+        exact: true,
+      })
+      .waitFor();
+    await review
+      .getByRole("checkbox", { name: /Select reviewed message/ })
+      .check();
+    await review
+      .getByRole("button", {
+        name: "Remove selected room messages",
+        exact: true,
+      })
+      .click();
+    await review
+      .getByText("Selected room messages removed; evidence retained.", {
+        exact: true,
+      })
+      .waitFor();
+    await review.getByText("Removed from chat", { exact: true }).waitFor();
+    assert.equal(
+      (
+        await (
+          await owner.request.get(origin + "/api/player-chat?room=" + room.id)
+        ).json()
+      ).messages.length,
+      0,
+    );
+    assert.equal(
+      await review
+        .getByRole("checkbox", { name: /Select reviewed message/ })
+        .isDisabled(),
+      true,
+    );
+    await review
+      .getByRole("button", { name: "Close message review", exact: true })
+      .click();
+    assert.equal(
+      await review
+        .getByText("The independently scoped room pause is revoked", {
+          exact: true,
+        })
+        .count(),
+      0,
+    );
     await page.getByRole("button", { name: "Audit Logs", exact: true }).click();
     await page
       .getByLabel("Action prefix, exact actor or target ID", { exact: true })
@@ -140,8 +208,9 @@ try {
       (
         await call(outsider, {
           op: "admin",
-          action: "admin-room-inspect",
+          action: "admin-room-messages",
           target: room.id,
+          value: { reason: "Unauthorized private evidence request" },
         })
       ).status(),
       403,
@@ -158,7 +227,7 @@ try {
     assert.equal(cleanup.status(), 200);
     console.log(
       mobile ? "mobile" : "desktop",
-      "private room inspection without joining, authoritative pause/revoke/direct-send checks, audited room actions, audit filtering, outsider denial and responsive layout PASSED",
+      "private room inspection, reason-gated message evidence, scoped removal, hidden evidence labels, close/privacy, pause/revoke/direct-send checks, audited actions/filtering, outsider denial and responsive layout PASSED",
     );
     await owner.close();
     await admin.close();
