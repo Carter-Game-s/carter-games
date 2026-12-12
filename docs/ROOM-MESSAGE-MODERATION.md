@@ -11,3 +11,6 @@ History refresh accepts at most 220 known loaded IDs. visibleKnown returns only 
 No new dependencies, tables, ports, services or environment variables. Rollback to the verified capability-enforcing floor retains hidden records, original evidence and audit events. Older clients remain compatible, but older clients do not gain the new stale-history reconciliation behavior.
 
 Tests and release status are recorded in IMPLEMENTATION-CHECKPOINT.md and the production PROGRESS.md. Physical iPhone/Android testing is not implied by Chromium touch/viewport emulation.
+
+
+Legacy burst regression: 50 separate stream enqueues could trip the existing slow-client queue limit within one synchronous moderation action, closing an otherwise healthy older connection after about22 removals. The compatibility encoder now emits the same50 individual SSE event records in one bounded chunk. It retains the existing backpressure guard and audience checks. The expanded real-stream regression reproduced missing IDs before the change and verifies all50 IDs plus a still-connected legacy recipient afterward. See the latest checkpoint for deployment status.

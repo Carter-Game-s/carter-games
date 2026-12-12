@@ -2,7 +2,11 @@
 
 Started 2026-12-10 on master after fast-forward pull to 77989fe. Production initially 80a2254. Root disk 76%, 32 GiB available. Preserve existing source patches, rollback releases and community data.
 
-## Architecture and confirmed issues
+## Current status — December 12
+
+Production14885c733a302b393d4196a83d100ce502b8be89 is deployed and verified. Relationship review/interactive graph, room foundation/scoped moderation, cases foundation, stable login-name separation, existing moderator capabilities, room bulk removal/reconnect recovery, and audited private-room message review are implemented. The full requested overhaul is not complete. Source-only case-history pagination is in validation. See IMPLEMENTATION-CHECKPOINT.md and the latest /opt/carter-games-production/PROGRESS.md entry before acting on older notes.
+
+## Original architecture and confirmed issues (historical)
 Next.js App Router, React, Bun execution, node:sqlite WAL, single-process SSE and Nginx Proxy Manager. Global chat has SSE; public rooms poll every four seconds. Existing stable player IDs, accounts, usernames, messages, warnings, reports, labels, moderation records and rooms must survive. Existing moderator-key and limited community-moderator authorization must remain.
 
 Confirmed: room send bypasses main locked state; warnings are hidden in rooms; duplicate room sends throw instead of returning success; room user rate queries lack index; room schema creation repeated on reads. Account cookies currently contain stable player IDs; a moderator-visible identifier must never be accepted as an authenticated bearer credential. Prioritize session correction before new permission APIs.
@@ -10,19 +14,19 @@ Confirmed: room send bypasses main locked state; warnings are hidden in rooms; d
 ## Implementation checklist
 Status vocabulary: pending, implementing, tested, deployed. No untested feature is complete.
 
-- [ ] Phase 1: centralized policy; platform/main/selected/individual pauses, overlap, expiry, actor/reason/audit; direct API enforcement; live propagation; warning visibility; session isolation.
-- [ ] Phase 2: reproducible performance baseline, frontend/database/realtime optimization, measured comparison.
-- [ ] Phase 3: persistent room membership, visibility, invitations, granular room permissions, ownership, archive, discovery/navigation and live subscriptions.
-- [ ] Phase 4: independent scoped sanctions, warnings/acknowledgment, granular RBAC/hierarchy, dashboard, reports, appeals.
-- [ ] Phase 5: evidence-only relationship review and interactive graph, audited restricted access, cases and append-only collaboration.
-- [ ] Phase 6: replies/mentions/pins, unread state, notifications/blocking, accessible/mobile interfaces.
-- [ ] Phase 7: comprehensive regression/security/performance/browser validation, production release and verified rollback.
+- [x] Phase 1 (deployed and verified): centralized policy; platform/main/selected/individual pauses, overlap, expiry, actor/reason/audit; direct API enforcement; live propagation; warning visibility; session isolation.
+- [ ] Phase 2 (partial: lazy chat, indexed queries, bounded fan-out and actual baselines/comparisons deployed; broader performance goals remain): reproducible performance baseline, frontend/database/realtime optimization, measured comparison.
+- [x] Phase 3 core foundation (deployed and verified; remaining advanced room workflows continue under later phases): persistent room membership, visibility, invitations, granular room permissions, ownership, archive, discovery/navigation and live subscriptions.
+- [ ] Phase 4 (scoped restrictions, existing-role capabilities and dashboard foundation deployed; full warnings/acknowledgment/appeals and role hierarchy remain): independent scoped sanctions, warnings/acknowledgment, granular RBAC/hierarchy, dashboard, reports, appeals.
+- [ ] Phase 5 (interactive graph/evidence review and cases foundation deployed; multi-assignee, delegated permissions, unlink/history/appeal/retention workflows remain): evidence-only relationship review and interactive graph, audited restricted access, cases and append-only collaboration.
+- [ ] Phase 6 (partial: pins/unread/preferences/mobile controls exist; complete structured replies/mentions/blocking/notifications remain): replies/mentions/pins, unread state, notifications/blocking, accessible/mobile interfaces.
+- [ ] Phase 7 (per-release automated/browser/security/health checks exist; comprehensive final acceptance and physical Safari/Android/privileged live CRUD remain): comprehensive regression/security/performance/browser validation, production release and verified rollback.
 
 ## Safety and migration
-Private verified SQLite backup and config copies taken before modifications, under /opt/carter-games-production/backups (not Git). Additive schema changes only; do not reset tables. Rollback uses previous release symlink plus service restart; retain additive tables. Restoring a DB backup requires stopping writes and administrator coordination, as it discards newer messages. Do not restore automatically.
+Private verified SQLite backup and config copies taken before modifications, under /opt/carter-games-production/backups (not Git). Additive schema changes only; do not reset tables. Rollback uses a verified capability-enforcing release plus service restart; minimum floor1d25214, immediate verified rollback for the current batch14885c7. Never reactivate capability-unaware code with community APIs enabled. Retain all additive tables, identity guard and data. Restoring a DB backup requires stopping writes and administrator coordination, as it discards newer messages. Do not restore automatically.
 
 ## Benchmarks
-Pending baseline before optimization. Measure real HTTP and SQLite timings and bundle payloads; do not equate synthetic timings with end-user gains. Browser verification must test separate identities and deny unauthorized API requests. Use staging database and loopback service for destructive moderation tests; never pause actual player conversations merely to test.
+Baseline and limited comparisons are recorded below and in the latest checkpoint. Broader optimization remains ongoing. Measure real HTTP and SQLite timings and bundle payloads; do not equate synthetic timings with end-user gains. Browser verification must test separate identities and deny unauthorized API requests. Use staging database and loopback service for destructive moderation tests; never pause actual player conversations merely to test.
 
 ## Checkpoints
 - 2026-12-10: pulled master, inspected schema/services/frontend. Verified backup integrity. Implementation in progress; no overhaul changes deployed yet.

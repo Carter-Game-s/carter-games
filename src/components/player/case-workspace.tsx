@@ -1,5 +1,6 @@
 "use client";
 import dynamic from "next/dynamic";
+import { CaseHistory } from "./case-history";
 const RelationshipWorkspace = dynamic(
   () => import("./relationship-workspace"),
   { loading: () => <p role="status">Loading case relationship graph…</p> },
@@ -432,40 +433,23 @@ export default function CaseWorkspace({
                   </li>
                 ))}
               </ul>
-              <h3>Notes (latest 50)</h3>
-              <ol className={styles.timeline}>
-                {detail.notes.map((n) => (
-                  <li key={n.id}>
-                    <p>{n.text}</p>
-                    <small>
-                      {new Date(n.created).toLocaleString("en-US")} · {n.actor}
-                    </small>
-                  </li>
-                ))}
-              </ol>
-              <h3>Case timeline (latest 50)</h3>
-              <ol className={styles.timeline}>
-                {detail.timeline.map((e) => (
-                  <li key={e.id}>
-                    <strong>{label(e.action)}</strong>
-                    <p>{e.reason}</p>
-                    <small>
-                      {new Date(e.created).toLocaleString("en-US")} · {e.actor}
-                    </small>
-                    <details>
-                      <summary>Recorded changes</summary>
-                      <pre
-                        style={{
-                          whiteSpace: "pre-wrap",
-                          overflowWrap: "anywhere",
-                        }}
-                      >
-                        {e.result}
-                      </pre>
-                    </details>
-                  </li>
-                ))}
-              </ol>
+              {(["notes", "timeline"] as const).map((kind) => (
+                <CaseHistory
+                  key={`${detail.record.id}:${kind}:${detail[kind][0]?.id ?? 0}`}
+                  kind={kind}
+                  initial={detail[kind]}
+                  next={
+                    kind === "notes" ? detail.nextNotes : detail.nextTimeline
+                  }
+                  request={(before) =>
+                    api(moderatorKey, "case-history", {
+                      id: detail.record.id,
+                      kind,
+                      before,
+                    })
+                  }
+                />
+              ))}
             </>
           )}
           {!creating && !detail && (

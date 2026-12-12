@@ -43,6 +43,8 @@ export type CaseDetail = {
     actor: string;
     created: number;
   }[];
+  nextNotes: number | null;
+  nextTimeline: number | null;
   notes: { id: number; actor: string; text: string; created: number }[];
   timeline: {
     id: number;
@@ -53,3 +55,6 @@ export type CaseDetail = {
     created: number;
   }[];
 };
+
+export type CaseHistoryItem =
+  CaseDetail["notes"][number] | CaseDetail["timeline"][number];

@@ -8,6 +8,7 @@ import { permissionForModeratorAction } from "@/lib/player-chat/moderator-permis
 import {
   listCases,
   caseDetail,
+  caseHistory,
   createCase,
   updateCase,
   noteCase,
@@ -271,6 +272,8 @@ export async function POST(request: Request) {
           return json({ error: "Slow down." }, 429);
         if (action === "case-list")
           return json(listCases(request, data.value ?? {}));
+        if (action === "case-history")
+          return json(caseHistory(request, data.value));
         if (action === "case-detail")
           return json({ detail: caseDetail(request, data.target) });
         if (action === "case-create")

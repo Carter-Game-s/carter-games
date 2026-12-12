@@ -8,6 +8,7 @@ import {
   type CaseEntityKind,
   type ModerationCase,
   type CaseDetail,
+  type CaseHistoryItem,
 } from "./case-types";
 function admin(request: Request) {
   if (!isAdmin(request))
@@ -194,6 +195,38 @@ export function listCases(request: Request, value: unknown) {
   );
   return { cases: rows, next: more ? rows.at(-1)!.seq : null };
 }
+function historyPage(id: string, kind: "notes" | "timeline", before: number) {
+  const rows = db()
+    .prepare(
+      kind === "notes"
+        ? "SELECT id,actor,text,created FROM community_case_notes WHERE case_id=? AND id<? ORDER BY id DESC LIMIT 51"
+        : "SELECT id,actor,action,reason,result,created FROM community_case_timeline WHERE case_id=? AND id<? ORDER BY id DESC LIMIT 51",
+    )
+    .all(id, before) as CaseHistoryItem[];
+  const more = rows.length > 50;
+  if (more) rows.pop();
+  return { items: rows, next: more ? rows.at(-1)!.id : null };
+}
+export function caseHistory(request: Request, value: unknown) {
+  const actor = admin(request),
+    data = object(value),
+    record = existing(data.id);
+  if (data.kind !== "notes" && data.kind !== "timeline")
+    throw new Error("Choose notes or timeline history.");
+  const before =
+    data.before === undefined ? Number.MAX_SAFE_INTEGER : data.before;
+  if (typeof before !== "number" || !Number.isSafeInteger(before) || before < 1)
+    throw new Error("Invalid case history cursor.");
+  const page = historyPage(record.id, data.kind, before);
+  audit(
+    actor,
+    "case-history-view",
+    record.id,
+    "Authorized investigation history accessed",
+    { kind: data.kind, before, count: page.items.length },
+  );
+  return page;
+}
 export function caseDetail(request: Request, id: unknown): CaseDetail {
   const actor = admin(request),
     record = existing(id);
@@ -203,23 +236,19 @@ export function caseDetail(request: Request, id: unknown): CaseDetail {
     record.id,
     "Authorized investigation evidence accessed",
   );
+  const notes = historyPage(record.id, "notes", Number.MAX_SAFE_INTEGER),
+    timeline = historyPage(record.id, "timeline", Number.MAX_SAFE_INTEGER);
   return {
     record,
+    nextNotes: notes.next,
+    nextTimeline: timeline.next,
     entities: db()
       .prepare(
         "SELECT * FROM community_case_entities WHERE case_id=? ORDER BY id LIMIT 100",
       )
       .all(record.id) as CaseDetail["entities"],
-    notes: db()
-      .prepare(
-        "SELECT id,actor,text,created FROM community_case_notes WHERE case_id=? ORDER BY id DESC LIMIT 50",
-      )
-      .all(record.id) as CaseDetail["notes"],
-    timeline: db()
-      .prepare(
-        "SELECT id,actor,action,reason,result,created FROM community_case_timeline WHERE case_id=? ORDER BY id DESC LIMIT 50",
-      )
-      .all(record.id) as CaseDetail["timeline"],
+    notes: notes.items as CaseDetail["notes"],
+    timeline: timeline.items as CaseDetail["timeline"],
   };
 }
 export function createCase(request: Request, value: unknown) {

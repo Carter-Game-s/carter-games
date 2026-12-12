@@ -1,11 +1,19 @@
 import { chromium } from "playwright";
-import { readFile } from "node:fs/promises";
+import { DatabaseSync } from "node:sqlite";
+import { readFile, realpath } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 const origin = process.env.COMMUNITY_TEST_URL || "http://127.0.0.1:3190";
 assert(
   ["127.0.0.1", "localhost", "[::1]"].includes(new URL(origin).hostname),
   "Destructive case tests require isolated loopback staging.",
+);
+const fixtureFile = await realpath(
+  process.env.COMMUNITY_TEST_DB || "/tmp/carter-community-stage.sqlite",
+);
+assert(
+  fixtureFile.startsWith("/tmp/carter-community-stage"),
+  "History fixtures require the isolated staging database.",
 );
 const key = (
   await readFile(
@@ -187,6 +195,102 @@ try {
     ).graph;
     assert.equal(filtered.edges.length, 1);
     assert.equal(filtered.edges[0].status, "pending");
+    // Seed only this newly created isolated case beyond one history page. The
+    // actual append endpoint and concurrent-investigator workflow ran above.
+    const fixtureDb = new DatabaseSync(fixtureFile);
+    try {
+      assert.equal(
+        fixtureDb
+          .prepare("SELECT title FROM community_cases WHERE id=?")
+          .get(found.id).title,
+        title,
+      );
+      fixtureDb.exec("BEGIN IMMEDIATE");
+      for (let index = 0; index < 55; index++) {
+        fixtureDb
+          .prepare(
+            "INSERT INTO community_case_notes(case_id,actor,text,created) VALUES(?,?,?,?)",
+          )
+          .run(
+            found.id,
+            "isolated-history-fixture",
+            "Paged note " + index,
+            Date.now(),
+          );
+        fixtureDb
+          .prepare(
+            "INSERT INTO community_case_timeline(case_id,actor,action,reason,result,created) VALUES(?,?,?,?,?,?)",
+          )
+          .run(
+            found.id,
+            "isolated-history-fixture",
+            "fixture-history",
+            "Paged review " + index,
+            "{}",
+            Date.now(),
+          );
+      }
+      fixtureDb.exec("COMMIT");
+    } finally {
+      fixtureDb.close();
+    }
+    await panel
+      .getByRole("button", { name: "Reload case", exact: true })
+      .click();
+    const notes = panel.getByRole("region", {
+      name: "Case notes",
+      exact: true,
+    });
+    const timeline = panel.getByRole("region", {
+      name: "Case timeline",
+      exact: true,
+    });
+    await notes.getByText("Paged note 54", { exact: true }).waitFor();
+    await page
+      .getByRole("button", {
+        name: "View case relationship graph",
+        exact: true,
+      })
+      .click();
+    await graph.waitFor();
+    await page.getByRole("button", { name: "Zoom in", exact: true }).click();
+    const graphView = await graph.getAttribute("viewBox");
+    await notes
+      .getByRole("button", { name: "Older notes", exact: true })
+      .click();
+    await notes.getByText(note, { exact: true }).waitFor();
+    assert.equal(
+      await notes
+        .getByRole("button", { name: "Older notes", exact: true })
+        .isDisabled(),
+      true,
+    );
+    assert.equal(
+      await graph.getAttribute("viewBox"),
+      graphView,
+      "History paging must preserve graph position.",
+    );
+    await notes
+      .getByRole("button", { name: "Newer notes", exact: true })
+      .click();
+    await notes.getByText("Paged note 54", { exact: true }).waitFor();
+    await notes
+      .getByRole("button", { name: "Older notes", exact: true })
+      .click();
+    await notes.getByText(note, { exact: true }).waitFor();
+    await notes
+      .getByRole("button", { name: "Latest notes", exact: true })
+      .click();
+    await notes.getByText("Paged note 54", { exact: true }).waitFor();
+    await timeline
+      .getByRole("button", { name: "Older timeline", exact: true })
+      .click();
+    await timeline.getByText("case create", { exact: true }).waitFor();
+    assert.equal(await graph.getAttribute("viewBox"), graphView);
+    console.log(
+      mobile ? "mobile" : "desktop",
+      "actual older/newer/latest case-note pages, original timeline access, bounded pages and preserved graph viewport PASSED",
+    );
     await panel
       .getByRole("combobox", { name: /^Investigation status/ })
       .selectOption("resolved");
