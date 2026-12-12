@@ -399,12 +399,7 @@ export function broadcast(event: string, data: unknown) {
       )
     : null;
   for (const listener of audience)
-    if (!blocked?.has(listener.user)) {
-      if (event === "room-messages-deleted" && !listener.batchAware) {
-        for (const message of (data as { messages: number[] }).messages)
-          listener.send("room-message-deleted", { room, message });
-      } else listener.send(event, data);
-    }
+    if (!blocked?.has(listener.user)) listener.send(event, data);
   if (event === "room-message") {
     const members = new Set(
       db()
@@ -507,11 +502,19 @@ export function subscribe(user: User, request: Request) {
           try {
             if (controller.desiredSize !== null && controller.desiredSize < -20)
               return listener.close();
-            controller.enqueue(
-              encoder.encode(
-                `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`,
-              ),
-            );
+            let frame = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+            if (event === "room-messages-deleted" && !listener.batchAware) {
+              const update = data as { room: string; messages: number[] };
+              // Encode the bounded legacy burst once. Separate enqueues can
+              // falsely trip slow-client protection during a single action.
+              frame = update.messages
+                .map(
+                  (message) =>
+                    `event: room-message-deleted\ndata: ${JSON.stringify({ room: update.room, message })}\n\n`,
+                )
+                .join("");
+            }
+            controller.enqueue(encoder.encode(frame));
           } catch {
             listener.close();
           }

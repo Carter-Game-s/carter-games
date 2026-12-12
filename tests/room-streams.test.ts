@@ -5,6 +5,7 @@ import {
   subscribe,
   selectRoomConnection,
   db,
+  connectedPlayerIds,
 } from "@/lib/player-chat/server";
 import { issueSession } from "@/lib/player-chat/auth";
 import {
@@ -92,14 +93,23 @@ it("keeps private messages out of outsider streams and revokes live access on a 
     postRoomMessage(owner, room.id, "Authorized live exchange", randomUUID());
     await new Promise((r) => setTimeout(r, 20));
     expect(observers[1].frames.join("")).toContain("Authorized live exchange");
-    const selected = ["Batch first", "Batch second"].map((text) =>
+    const selected = Array.from(
+      { length: 50 },
+      (_, index) => "Batch " + index,
+    ).map((text) =>
       Number(
         db()
           .prepare(
             "INSERT INTO player_chat_room_messages(room,user,name,text,created,nonce) VALUES(?,?,?,?,?,?)",
           )
-          .run(room.id, owner.id, owner.name, text, Date.now(), randomUUID())
-          .lastInsertRowid,
+          .run(
+            room.id,
+            owner.id,
+            owner.name,
+            text,
+            Date.now() - 60000,
+            randomUUID(),
+          ).lastInsertRowid,
       ),
     );
     manageRoom(owner, room.id, "delete-messages", {
@@ -115,6 +125,7 @@ it("keeps private messages out of outsider streams and revokes live access on a 
     );
     for (const message of selected)
       expect(observers[1].frames.join("")).toContain(`"message":${message}`);
+    expect(connectedPlayerIds().has(outsider.id)).toBe(true);
     manageRoom(owner, room.id, "ban", {
       target: outsider.id,
       minutes: 15,
