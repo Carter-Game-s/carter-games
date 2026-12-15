@@ -1,13 +1,17 @@
+import { SITE_ORIGIN } from "@/lib/site/urls";
 import { themeBootScript } from "@/lib/client/themes";
 import type { Metadata } from "next";
 import { Shell } from "@/components/layout/shell";
 import "@/styles/globals.css";
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_ORIGIN),
+  alternates: { canonical: SITE_ORIGIN + "/" },
   title: {
     default: "GetMoreMath2.0 · Browse & play",
     template: "%s | GetMoreMath2.0",
   },
   openGraph: {
+    url: SITE_ORIGIN + "/",
     siteName: "GetMoreMath2.0",
     title: "GetMoreMath2.0 · Browse & play",
     description:

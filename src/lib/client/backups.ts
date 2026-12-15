@@ -65,7 +65,7 @@ export function validateSettingsBackup(v: unknown): Record<string, unknown> {
     throw Error("Unsupported settings backup.");
   const result: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(v.preferences)) {
-    if (!validators[key] || !validators[key](value))
+    if (!Object.hasOwn(validators, key) || !validators[key](value))
       throw Error(`Invalid preference: ${key}`);
     result[key] = value;
   }

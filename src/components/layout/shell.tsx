@@ -1,4 +1,5 @@
 "use client";
+import { DomainMoveNotice } from "@/components/features/domain-move-notice";
 import { useEffect, useState } from "react";
 import {
   getAgreement,
@@ -73,6 +74,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           <ClientTools />
         </header>
         {accepted && <SiteNotice />}
+        {accepted && <DomainMoveNotice />}
         <main>{children}</main>
         <footer>
           <span>

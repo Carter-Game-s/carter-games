@@ -1,3 +1,4 @@
+import { pageMetadata } from "@/lib/site/urls";
 import { notFound } from "next/navigation";
 import { gameRuntime } from "@/lib/offline-games/runtime";
 import manifest from "@/lib/offline-games/manifest.json";
@@ -26,4 +27,16 @@ export default async function GamePage({
       runtimeRevision={runtime?.revision}
     />
   );
+}
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}) {
+  const { slug } = await params;
+  const game = getGameBySlug(slug);
+  return game
+    ? pageMetadata("/games/" + encodeURIComponent(slug), game.metadata.title)
+    : {};
 }

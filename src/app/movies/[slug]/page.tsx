@@ -1,3 +1,4 @@
+import { pageMetadata } from "@/lib/site/urls";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { MediaDetail } from "@/components/media/detail";
@@ -25,4 +26,16 @@ export default async function MoviePage({
       />
     </div>
   );
+}
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}) {
+  const { slug } = await params;
+  const entry = (await loadCatalog()).find((item) => item.id === slug);
+  return entry
+    ? pageMetadata("/movies/" + encodeURIComponent(slug), entry.title)
+    : {};
 }

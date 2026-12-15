@@ -1,6 +1,6 @@
 # Carter Games
 
-Development and production track `master`. Push changes to `origin/master` and verify the Validate Carter Games workflow before deploying its commit with `/usr/local/sbin/carter-games-update <full-commit-sha>` on the VPS. The public site is [play.pageflare.net](https://play.pageflare.net).
+Development and production track `master`. Push changes to `origin/master` and verify the Validate Carter Games workflow before deploying its commit with `/usr/local/sbin/carter-games-update <full-commit-sha>` on the VPS. The public site is [play.thecarter.xyz](https://play.thecarter.xyz).
 
 
 Browser games, a soundboard, AI chat, and an experimental web browser, created by **Carter (carteraccs)** with **AI assistance from OpenAI Codex**. Carter directed the project; Codex helped with implementation, debugging, testing, documentation, and deployment. Imported games remain credited to their original creators.
