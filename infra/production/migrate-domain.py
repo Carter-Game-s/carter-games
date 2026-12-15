@@ -4,6 +4,7 @@ Credentials/config snapshots stay root-private outside Git. Run one step at a ti
 """
 import argparse
 import datetime
+from html.parser import HTMLParser
 import json
 from pathlib import Path
 import re
@@ -18,6 +19,22 @@ NEW = 'play.thecarter.xyz'
 IP = '45.131.65.252'
 ROOT = Path('/opt/carter-games-npm')
 BASE = Path('/opt/carter-games-production')
+
+def canonical_ready(html):
+    class CanonicalParser(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.urls = []
+
+        def handle_starttag(self, tag, attrs):
+            values = dict(attrs)
+            if tag == 'link' and values.get('rel') == 'canonical':
+                self.urls.append(values.get('href'))
+
+    parser = CanonicalParser()
+    parser.feed(html)
+    # Next.js normalizes the root URL by omitting the trailing slash.
+    return len(parser.urls) == 1 and parser.urls[0] in ('https://' + NEW, 'https://' + NEW + '/')
 
 def call(path, body=None, method=None, token=None):
     headers = {'Content-Type': 'application/json'}
@@ -124,7 +141,7 @@ def main():
             raise SystemExit('Supply the exact verified active release SHA.')
         with urllib.request.urlopen('https://' + NEW + '/', timeout=15) as response:
             html = response.read().decode()
-        if 'rel="canonical" href="https://' + NEW + '/' not in html:
+        if not canonical_ready(html):
             raise SystemExit('New canonical deployment is not publicly active.')
         with urllib.request.urlopen('https://' + NEW + '/api/player-chat?capability-health=1', timeout=15) as response:
             if json.load(response).get('protocol') != 'moderator-capabilities-v1':
