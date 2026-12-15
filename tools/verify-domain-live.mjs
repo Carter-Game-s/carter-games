@@ -89,6 +89,11 @@ try {
   assert((await sound.json()).sounds.length > 0);
   console.log("Live soundboard returned actual catalog data.");
   await context.close();
+} catch (error) {
+  // Playwright action errors can include the value passed to fill().
+  // Preserve useful diagnostics without exposing the private moderator key.
+  const message = error instanceof Error ? error.message : String(error);
+  throw new Error(message.replaceAll(key, "[redacted moderator credential]"));
 } finally {
   await browser.close();
 }
