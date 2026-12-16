@@ -56,8 +56,14 @@ export default function CaseWorkspace({
   useEffect(() => {
     const controller = new AbortController();
     pending.current = controller;
+    setBusy(false);
+    setRecords([]);
+    setDetail(null);
+    setShowGraph(false);
+    setCreating(false);
     api(moderatorKey, "case-list", {}, undefined, controller.signal)
       .then(async (result) => {
+        if (controller.signal.aborted) return;
         setRecords(result.cases);
         setNext(result.next);
         if (initialCaseId) {
@@ -68,6 +74,7 @@ export default function CaseWorkspace({
             initialCaseId,
             controller.signal,
           );
+          if (controller.signal.aborted) return;
           setDetail(selected.detail);
         }
       })
@@ -77,6 +84,7 @@ export default function CaseWorkspace({
     return () => {
       controller.abort();
       pending.current?.abort();
+      pending.current = null;
     };
   }, [moderatorKey, initialCaseId]);
   async function perform(work: (signal: AbortSignal) => Promise<void>) {
@@ -104,6 +112,7 @@ export default function CaseWorkspace({
         undefined,
         signal,
       );
+      if (signal.aborted) return;
       setRecords(result.cases);
       setNext(result.next);
       setCursors(history);
@@ -114,6 +123,7 @@ export default function CaseWorkspace({
       setDetail(null);
       setShowGraph(false);
       const result = await api(moderatorKey, "case-detail", {}, id, signal);
+      if (signal.aborted) return;
       setDetail(result.detail);
       setCreating(false);
     });
@@ -131,6 +141,7 @@ export default function CaseWorkspace({
         undefined,
         signal,
       );
+      if (signal.aborted) return;
       setDetail(result.detail);
       setCreating(false);
       const listing = await api(
@@ -140,6 +151,7 @@ export default function CaseWorkspace({
         undefined,
         signal,
       );
+      if (signal.aborted) return;
       setRecords(listing.cases);
       setNext(listing.next);
       setCursors([]);
@@ -159,6 +171,7 @@ export default function CaseWorkspace({
         undefined,
         signal,
       );
+      if (signal.aborted) return;
       setDetail(result.detail);
       setRecords((old) =>
         old.map((record) =>
