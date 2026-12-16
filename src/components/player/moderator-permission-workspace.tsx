@@ -56,6 +56,10 @@ export default function ModeratorPermissionWorkspace({
   useEffect(() => {
     const controller = new AbortController();
     pending.current = controller;
+    setBusy(false);
+    setProfile(null);
+    setStaff([]);
+    setReady(false);
     api(
       moderatorKey,
       "moderator-permission-roster",
@@ -64,6 +68,7 @@ export default function ModeratorPermissionWorkspace({
       controller.signal,
     )
       .then((result) => {
+        if (controller.signal.aborted) return;
         setStaff(result.moderators);
         setNext(result.next);
         setReady(result.ready);
@@ -74,6 +79,7 @@ export default function ModeratorPermissionWorkspace({
     return () => {
       controller.abort();
       pending.current?.abort();
+      pending.current = null;
     };
   }, [moderatorKey]);
   async function perform(work: (signal: AbortSignal) => Promise<void>) {
@@ -101,6 +107,7 @@ export default function ModeratorPermissionWorkspace({
         undefined,
         signal,
       );
+      if (signal.aborted) return;
       setStaff(result.moderators);
       setNext(result.next);
       setReady(result.ready);
@@ -116,6 +123,7 @@ export default function ModeratorPermissionWorkspace({
         id,
         signal,
       );
+      if (signal.aborted) return;
       setProfile(result);
     });
   }
@@ -145,6 +153,7 @@ export default function ModeratorPermissionWorkspace({
         undefined,
         signal,
       );
+      if (signal.aborted) return;
       setProfile(result);
       setStatus("Permission saved and enforced on subsequent requests.");
     });
