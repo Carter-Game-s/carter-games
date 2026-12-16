@@ -1121,30 +1121,9 @@ export function moderate(
         .prepare("DELETE FROM player_notes WHERE id<=?")
         .run(Number(row.lastInsertRowid) - 1500);
     } else if (action === "purge-player") {
-      ensurePlayerRooms();
-      auditTarget = player.name;
-      const globalRows = db()
-        .prepare("SELECT id FROM messages WHERE user=?")
-        .all(player.id) as Array<{ id: number }>;
-      db()
-        .prepare(
-          "UPDATE room_controls SET pinned=NULL WHERE pinned IN (SELECT id FROM messages WHERE user=?)",
-        )
-        .run(player.id);
-      db().prepare("DELETE FROM messages WHERE user=?").run(player.id);
-      db()
-        .prepare(
-          "DELETE FROM hidden_messages WHERE id NOT IN (SELECT id FROM messages)",
-        )
-        .run();
-      db()
-        .prepare("DELETE FROM player_chat_room_messages WHERE user=?")
-        .run(player.id);
-      broadcast(
-        "purged",
-        globalRows.map((row) => row.id),
+      throw new Error(
+        "Use the Purge Chat tool to preserve evidence and review the selection.",
       );
-      broadcast("room", roomControls());
     } else if (action === "hide-player") {
       const rows = db()
         .prepare(

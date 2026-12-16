@@ -1,5 +1,9 @@
 "use client";
 import dynamic from "next/dynamic";
+const PurgeWorkspace = dynamic(
+  () => import("@/components/player/purge-workspace"),
+  { loading: () => <p role="status">Loading purge controls…</p> },
+);
 const WarningHistory = dynamic(
   () => import("@/components/player/warning-history"),
   { loading: () => <p role="status">Loading warning history…</p> },
@@ -103,6 +107,7 @@ type Overview = {
 type Value = string | number;
 const tabs = [
   ["Messages", MessageSquare],
+  ["Purge Chat", MessageSquare],
   ["Reports", Flag],
   ["Players", Users],
   ["Emergency", Radio],
@@ -428,7 +433,8 @@ export default function ModerationPage() {
           <section className={styles.section} aria-label={tab}>
             <div className={styles.row}>
               <h2>{tab}</h2>
-              {tab !== "Emergency" &&
+              {tab !== "Purge Chat" &&
+                tab !== "Emergency" &&
                 tab !== "Site" &&
                 tab !== "Relationships" &&
                 tab !== "Rooms" &&
@@ -1133,6 +1139,12 @@ export default function ModerationPage() {
                   </Card>
                 </div>
               )}
+            {tab === "Purge Chat" && (
+              <PurgeWorkspace
+                moderatorKey={key}
+                isAdmin={overview.viewerRole !== "community_moderator"}
+              />
+            )}
             {tab === "Relationships" &&
               overview.viewerRole !== "community_moderator" && (
                 <RelationshipWorkspace

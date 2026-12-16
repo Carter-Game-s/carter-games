@@ -13,6 +13,8 @@ export const moderatorCapabilities = [
 export type ModeratorCapability = (typeof moderatorCapabilities)[number][0];
 const actions: Record<string, ModeratorCapability> = {
   hide: "messages.hide",
+  "purge-preview": "messages.clear-public",
+  "purge-apply": "messages.clear-public",
   "clear-room": "messages.clear-public",
   resolve: "reports.manage",
   dismiss: "reports.manage",

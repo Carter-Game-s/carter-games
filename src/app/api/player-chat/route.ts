@@ -1,3 +1,4 @@
+import { purgeChat } from "@/lib/player-chat/purge";
 import {
   ownWarningHistory,
   administrativeWarningHistory,
@@ -282,6 +283,13 @@ export async function POST(request: Request) {
           },
           403,
         );
+      if (action === "purge-preview" || action === "purge-apply") {
+        if (!allowRequest("chat-purge:" + actor, 30))
+          return json({ error: "Slow down." }, 429);
+        return json(
+          purgeChat(data.value, actor, fullAdmin, action === "purge-apply"),
+        );
+      }
       if (action === "warning-history") {
         if (!allowRequest("admin-warning-history:" + actor, 30))
           return json({ error: "Slow down." }, 429);

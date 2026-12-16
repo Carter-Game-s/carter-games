@@ -39,6 +39,9 @@ const roomLabel = (visibility?: string) =>
       ? "private"
       : "public";
 const time = new Intl.DateTimeFormat("en-US", {
+  year: "numeric",
+  month: "short",
+  day: "numeric",
   hour: "numeric",
   minute: "2-digit",
 });
@@ -67,6 +70,7 @@ export function GlobalChat({
   const [open, setOpen] = useState(initialOpen);
   const [messages, setMessages] = useState<PlayerMessage[]>([]);
   const messagesRef = useRef<PlayerMessage[]>([]);
+  const historyRevision = useRef(0);
   const hiddenRoomMessages = useRef(new Set<number>());
   const [bulkSelecting, setBulkSelecting] = useState(false);
   const [bulkIds, setBulkIds] = useState<number[]>([]);
@@ -200,6 +204,9 @@ export function GlobalChat({
         stream.onopen = () => setState("Connected");
         stream.onerror = () => setState("Reconnecting…");
         stream.addEventListener("snapshot", ({ data }) => {
+          // Responses started before a reconnect may contain messages removed
+          // while the stream was disconnected.
+          historyRevision.current++;
           const snapshot = JSON.parse(data) as {
             connection?: string;
             user?: string;
@@ -294,6 +301,7 @@ export function GlobalChat({
         });
         const removeRoomMessages = (room: string, ids: number[]) => {
           if (room !== activeRoomRef.current) return;
+          historyRevision.current++;
           for (const id of ids) hiddenRoomMessages.current.add(id);
           while (hiddenRoomMessages.current.size > 440)
             hiddenRoomMessages.current.delete(
@@ -356,11 +364,13 @@ export function GlobalChat({
         });
         stream.addEventListener("purged", ({ data }) => {
           if (activeRoomRef.current) return;
+          historyRevision.current++;
           const removed = new Set<number>(JSON.parse(data));
           setMessages((items) => items.filter((item) => !removed.has(item.id)));
         });
         stream.addEventListener("room-cleared", ({ data }) => {
           if (activeRoomRef.current === JSON.parse(data)) {
+            historyRevision.current++;
             setMessages([]);
             setOlder(false);
             setNote("A moderator cleared this room's message history.");
@@ -469,6 +479,7 @@ export function GlobalChat({
     const controller = new AbortController();
     const refresh = async () => {
       try {
+        const revision = historyRevision.current;
         if (!activeRoom && !needsMainHistory.current) return;
         const known = activeRoom
           ? messagesRef.current.map((item) => item.id)
@@ -483,7 +494,11 @@ export function GlobalChat({
         const body = await response.json();
         if (!response.ok)
           throw new Error(body.error || "Could not refresh chat.");
-        if (controller.signal.aborted || activeRoomRef.current !== activeRoom)
+        if (
+          controller.signal.aborted ||
+          activeRoomRef.current !== activeRoom ||
+          revision !== historyRevision.current
+        )
           return;
         setMessages((items) =>
           activeRoom
@@ -604,6 +619,7 @@ export function GlobalChat({
     const item = messages[0];
     if (!item || !list.current || busy) return;
     setBusy(true);
+    const revision = historyRevision.current;
     try {
       const url = activeRoom
         ? `${endpoint}?room=${encodeURIComponent(activeRoom)}&before=${item.id}`
@@ -613,7 +629,12 @@ export function GlobalChat({
       const { messages: page } = (await response.json()) as {
         messages: PlayerMessage[];
       };
-      if (!list.current || activeRoomRef.current !== activeRoom) return;
+      if (
+        !list.current ||
+        activeRoomRef.current !== activeRoom ||
+        revision !== historyRevision.current
+      )
+        return;
       restore.current = {
         height: list.current.scrollHeight,
         top: list.current.scrollTop,

@@ -17,6 +17,7 @@ import {
   roomHistory,
 } from "@/lib/player-chat/rooms";
 import { randomUUID } from "node:crypto";
+import { purgeChat } from "@/lib/player-chat/purge";
 it("keeps private messages out of outsider streams and revokes live access on a room ban", async () => {
   vi.stubEnv("PLAYER_CHAT_DB", ":memory:");
   vi.stubEnv("COMMUNITY_PRIVATE_ROOMS", "1");
@@ -126,6 +127,20 @@ it("keeps private messages out of outsider streams and revokes live access on a 
     for (const message of selected)
       expect(observers[1].frames.join("")).toContain(`"message":${message}`);
     expect(connectedPlayerIds().has(outsider.id)).toBe(true);
+    const large = Array.from({ length: 1000 }, (_, index) =>
+      Number(db().prepare(
+        "INSERT INTO player_chat_room_messages(room,user,name,text,created,nonce) VALUES(?,?,?,?,?,?)",
+      ).run(room.id, owner.id, owner.name, "Purge fixture " + index, 100, randomUUID()).lastInsertRowid),
+    );
+    const selection = { scope: "room", room: room.id, to: 100 };
+    const preview = purgeChat(selection, "test-admin", true, false);
+    expect(preview.count).toBe(1000);
+    purgeChat({ ...selection, snapshot: preview.snapshot, confirm: true, reason: "Test large purge safely" }, "test-admin", true, true);
+    await new Promise((r) => setTimeout(r, 30));
+    const legacy = observers[1].frames.join("");
+    for (const id of large) expect(legacy).toContain(`"message":${id}`);
+    expect(connectedPlayerIds().has(outsider.id)).toBe(true);
+    expect(roomHistory(owner, room.id).some((message) => large.includes(message.id))).toBe(false);
     manageRoom(owner, room.id, "ban", {
       target: outsider.id,
       minutes: 15,
