@@ -156,3 +156,63 @@ it("provides bounded read-only audit pages with actor/action/target/reason/state
       .get(),
   ).toBeDefined();
 });
+it("searches literal wildcard and escape characters in audit actions", () => {
+  const insert = db().prepare(
+    "INSERT INTO community_audit(actor,action,target,reason,created,result) VALUES(?,?,?,?,?,?)",
+  );
+  insert.run(
+    "fixture",
+    "literal%action",
+    "fixture",
+    "fixture",
+    Date.now(),
+    "{}",
+  );
+  insert.run(
+    "fixture",
+    "literalXaction",
+    "fixture",
+    "fixture",
+    Date.now(),
+    "{}",
+  );
+  insert.run(
+    "fixture",
+    "literal_action",
+    "fixture",
+    "fixture",
+    Date.now(),
+    "{}",
+  );
+  insert.run(
+    "fixture",
+    "literal!action",
+    "fixture",
+    "fixture",
+    Date.now(),
+    "{}",
+  );
+  for (const suffix of ["%", "_", "!"]) {
+    const result = administrativeAudit(req(), { query: "literal" + suffix });
+    expect(result.events.map((event) => event.action)).toEqual([
+      "literal" + suffix + "action",
+    ]);
+  }
+});
+it("searches room names with wildcard characters literally", () => {
+  const owner = session("");
+  const room = createRoom(owner, "Search fixture " + randomUUID().slice(0, 8), {
+    visibility: "public",
+  });
+  db()
+    .prepare("UPDATE player_chat_rooms SET name=? WHERE id=?")
+    .run("Literal%Room", room.id);
+  expect(
+    administrativeRooms(req(), { query: "Literal%" }).rooms.map(
+      (item) => item.id,
+    ),
+  ).toEqual([room.id]);
+  expect(administrativeRooms(req(), { query: "Literal_" }).rooms).toHaveLength(
+    0,
+  );
+});
