@@ -20,3 +20,16 @@ it("unknown slugs show not-found and are not recorded as recently played", () =>
   expect(screen.getByText("Game not found.")).toBeInTheDocument();
   expect(window.localStorage.getItem("orbit:recentGames")).toBeNull();
 });
+
+it("loads games when randomUUID is unavailable in the browser", () => {
+  vi.stubGlobal("crypto", {});
+  try {
+    const native = render(<GamePlayer packed={false} slug="snake" />);
+    expect(screen.getByText("Native player selected")).toBeInTheDocument();
+    native.unmount();
+    render(<GamePlayer packed={false} slug="color-tap" />);
+    expect(screen.getByText("External player selected")).toBeInTheDocument();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

@@ -9,6 +9,15 @@ import { ExternalGamePlayer } from "./external-game-player";
 import { usePlaytime } from "@/lib/client/use-playtime";
 import { recordScore, beginGame } from "@/lib/client/gaming";
 import type { GameRuntime } from "@/games/types";
+// Session IDs deduplicate local play statistics; they are not security tokens.
+let fallbackSessionSequence = 0;
+function createGameSessionId(slug: string) {
+  const id =
+    globalThis.crypto?.randomUUID?.() ??
+    `${Date.now().toString(36)}-${++fallbackSessionSequence}`;
+  return `${slug}:${id}`;
+}
+
 export function GamePlayer({
   slug,
   packed,
@@ -26,7 +35,7 @@ export function GamePlayer({
   const [fullscreen, setFullscreen] = useState(false);
   const [error, setError] = useState("");
   const storage = useMemo(() => gameStorage(slug), [slug]);
-  const session = useMemo(() => `${slug}:${crypto.randomUUID()}`, [slug]);
+  const session = useMemo(() => createGameSessionId(slug), [slug]);
   usePlaytime(slug, status, definition?.metadata.kind === "external", session);
   useEffect(() => {
     if (!definition) return;
