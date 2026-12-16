@@ -21,7 +21,7 @@ function parameters(value: unknown) {
     data,
     before,
     query,
-    prefix: query.replace(/[!%_]/g, "!$&") + "%",
+    prefix: query.replace(/[\\%_]/g, "\\$&") + "%",
   };
 }
 function audit(actor: string, action: string, count: number) {
@@ -44,7 +44,7 @@ export function administrativeRooms(request: Request, value: unknown) {
  (SELECT count(*) FROM community_room_members m WHERE m.room=r.id) AS members,
  (SELECT count(*) FROM community_room_reports p WHERE p.room=r.id AND p.status='pending') AS reports
  FROM player_chat_rooms r JOIN community_room_settings s ON s.room=r.id LEFT JOIN players p ON p.id=r.owner
- WHERE r.rowid<? AND s.deleted IS NULL ${query ? "AND (r.name LIKE ? ESCAPE '!' COLLATE NOCASE OR r.id=?)" : ""}
+ WHERE r.rowid<? AND s.deleted IS NULL ${query ? "AND (r.name LIKE ? ESCAPE '\\' COLLATE NOCASE OR r.id=?)" : ""}
  ${visibility ? "AND s.visibility=?" : ""} ORDER BY r.rowid DESC LIMIT 31`,
     )
     .all(
@@ -68,7 +68,7 @@ export function administrativeAudit(request: Request, value: unknown) {
   const rows = db()
     .prepare(
       `SELECT id,actor,action,target,reason,created,result FROM community_audit
- WHERE id<? ${query ? "AND (action LIKE ? ESCAPE '!' OR target=? OR actor=?)" : ""}
+ WHERE id<? ${query ? "AND (action LIKE ? ESCAPE '\\' OR target=? OR actor=?)" : ""}
  ORDER BY id DESC LIMIT 41`,
     )
     .all(before, ...(query ? [prefix, query, query] : []));
