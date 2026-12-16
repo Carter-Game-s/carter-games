@@ -68,6 +68,8 @@ export default function ModerationWorkspace({
   const pending = useRef<AbortController | null>(null);
   useEffect(() => {
     const controller = new AbortController();
+    pending.current = controller;
+    setBusy(false);
     api(
       moderatorKey,
       mode === "rooms" ? "admin-rooms" : "admin-audit",
@@ -76,6 +78,7 @@ export default function ModerationWorkspace({
       controller.signal,
     )
       .then((result) => {
+        if (controller.signal.aborted) return;
         setRooms(result.rooms ?? []);
         setEvents(result.events ?? []);
         setNext(result.next);
@@ -86,6 +89,7 @@ export default function ModerationWorkspace({
     return () => {
       controller.abort();
       pending.current?.abort();
+      pending.current = null;
     };
   }, [moderatorKey, mode]);
   async function load(before?: number, history: number[] = []) {
@@ -103,6 +107,7 @@ export default function ModerationWorkspace({
         undefined,
         controller.signal,
       );
+      if (controller.signal.aborted) return;
       setRooms(result.rooms ?? []);
       setEvents(result.events ?? []);
       setNext(result.next);
@@ -134,6 +139,7 @@ export default function ModerationWorkspace({
         id,
         controller.signal,
       );
+      if (controller.signal.aborted) return;
       setInfo(result.info);
       setFeedback("Room inspection opened. This access is audited.");
     } catch (e) {
