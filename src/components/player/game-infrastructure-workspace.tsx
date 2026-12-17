@@ -31,6 +31,17 @@ type Stats = {
   games: Game[];
   sync?: { enabled: boolean; state: string; lastSuccessAt: string | null };
 };
+type Control = {
+  connected: boolean;
+  expiresAt: number;
+  operation: {
+    running?: boolean;
+    state?: string;
+    label?: string;
+    startedAt?: string;
+    finishedAt?: string | null;
+  } | null;
+} | null;
 
 function bytes(value: number | null | undefined) {
   if (value == null) return "Unavailable";
@@ -54,6 +65,12 @@ export default function GameInfrastructureWorkspace({
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
   const [selected, setSelected] = useState("");
+  const [control, setControl] = useState<Control>(null);
+  const [password, setPassword] = useState("");
+  const [controlBusy, setControlBusy] = useState(false);
+  const [controlMessage, setControlMessage] = useState("");
+  const [controlError, setControlError] = useState("");
+  const [controlAction, setControlAction] = useState("");
   const refresh = useCallback(
     async (signal?: AbortSignal) => {
       setLoading(true);
@@ -76,6 +93,7 @@ export default function GameInfrastructureWorkspace({
         if (!response.ok)
           throw new Error(result.error || "Loader status unavailable.");
         setStats(result.stats as Stats);
+        setControl(result.control as Control);
       } catch (caught) {
         if (!signal?.aborted)
           setError((caught as Error).message || "Loader status unavailable.");
@@ -86,11 +104,68 @@ export default function GameInfrastructureWorkspace({
     [moderatorKey],
   );
 
+  const sendControl = useCallback(
+    async (
+      action: string,
+      slug?: string,
+      secret?: string,
+      requestedControl?: string,
+    ) => {
+      setControlBusy(true);
+      setControlError("");
+      setControlMessage("");
+      try {
+        const response = await fetch("/api/player-chat", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Player-Moderator-Key": moderatorKey,
+          },
+          body: JSON.stringify({
+            op: "admin",
+            action,
+            ...(slug ? { control: "repair", slug } : {}),
+            ...(secret !== undefined ? { password: secret } : {}),
+            ...(action === "game-infrastructure-control" && !slug
+              ? { control: requestedControl ?? controlAction }
+              : {}),
+          }),
+          cache: "no-store",
+        });
+        const result = await response.json();
+        if (!response.ok)
+          throw new Error(result.error || "Preloader operation failed.");
+        setControlMessage(
+          action === "game-infrastructure-connect"
+            ? "Connected to the preloader control room."
+            : action === "game-infrastructure-disconnect"
+              ? "Disconnected from the preloader control room."
+              : "Operation accepted. Progress will appear below.",
+        );
+        await refresh();
+      } catch (caught) {
+        setControlError(
+          (caught as Error).message || "Preloader operation failed.",
+        );
+      } finally {
+        setControlBusy(false);
+        if (secret !== undefined) setPassword("");
+      }
+    },
+    [controlAction, moderatorKey, refresh],
+  );
+
   useEffect(() => {
     const controller = new AbortController();
     void refresh(controller.signal);
     return () => controller.abort();
   }, [refresh]);
+
+  useEffect(() => {
+    if (!control?.operation?.running) return;
+    const timer = window.setInterval(() => void refresh(), 2500);
+    return () => window.clearInterval(timer);
+  }, [control?.operation?.running, refresh]);
 
   const games = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase();
@@ -127,6 +202,160 @@ export default function GameInfrastructureWorkspace({
       )}
       {stats && (
         <>
+          <section
+            className={styles.adminControls}
+            aria-labelledby="preloader-controls"
+          >
+            <div className={styles.controlHeading}>
+              <div>
+                <h4 id="preloader-controls">Preloader controls</h4>
+                <p>
+                  Uses the existing control-room credential. The password is
+                  sent once over HTTPS and is never retained by this page.
+                </p>
+              </div>
+              <span
+                className={`${styles.badge} ${control?.connected ? styles.ready : ""}`}
+              >
+                {control?.connected
+                  ? "Control session connected"
+                  : "Read-only status"}
+              </span>
+            </div>
+            {!control?.connected ? (
+              <form
+                className={styles.connectForm}
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const submitted = password;
+                  setPassword("");
+                  void sendControl(
+                    "game-infrastructure-connect",
+                    undefined,
+                    submitted,
+                  );
+                }}
+              >
+                <label htmlFor="preloader-password">
+                  Control-room password
+                </label>
+                <input
+                  id="preloader-password"
+                  type="password"
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  maxLength={256}
+                  required
+                />
+                <button type="submit" disabled={controlBusy || !password}>
+                  {controlBusy ? "Connecting…" : "Connect controls"}
+                </button>
+              </form>
+            ) : (
+              <div className={styles.controlActions}>
+                <button
+                  type="button"
+                  disabled={controlBusy}
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        "Retry verification and caching for all games?",
+                      )
+                    ) {
+                      setControlAction("retry-all");
+                      void sendControl(
+                        "game-infrastructure-control",
+                        undefined,
+                        undefined,
+                        "retry-all",
+                      );
+                    }
+                  }}
+                >
+                  Retry failed / missing games
+                </button>
+                <button
+                  type="button"
+                  disabled={controlBusy}
+                  onClick={() => {
+                    setControlAction("sync");
+                    void sendControl(
+                      "game-infrastructure-control",
+                      undefined,
+                      undefined,
+                      "sync",
+                    );
+                  }}
+                >
+                  Sync published catalog
+                </button>
+                {stats.sync?.state === "paused" ? (
+                  <button
+                    type="button"
+                    disabled={controlBusy}
+                    onClick={() => {
+                      setControlAction("resume");
+                      void sendControl(
+                        "game-infrastructure-control",
+                        undefined,
+                        undefined,
+                        "resume",
+                      );
+                    }}
+                  >
+                    Resume catalog sync
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={controlBusy}
+                    onClick={() => {
+                      setControlAction("pause");
+                      void sendControl(
+                        "game-infrastructure-control",
+                        undefined,
+                        undefined,
+                        "pause",
+                      );
+                    }}
+                  >
+                    Pause catalog sync
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={controlBusy}
+                  onClick={() =>
+                    void sendControl("game-infrastructure-disconnect")
+                  }
+                >
+                  Disconnect controls
+                </button>
+              </div>
+            )}
+            {control?.operation && (
+              <p className={styles.operation} role="status">
+                {control.operation.running
+                  ? "In progress"
+                  : control.operation.state || "Idle"}
+                {control.operation.label ? ` · ${control.operation.label}` : ""}
+                {control.operation.startedAt
+                  ? ` · Started ${new Date(control.operation.startedAt).toLocaleString("en-US")}`
+                  : ""}
+              </p>
+            )}
+            {controlError && (
+              <p className={styles.error} role="alert">
+                {controlError}
+              </p>
+            )}
+            {controlMessage && (
+              <p className={styles.success} role="status">
+                {controlMessage}
+              </p>
+            )}
+          </section>
           <div className={styles.summary}>
             <div className={styles.state}>
               <span
@@ -259,14 +488,39 @@ export default function GameInfrastructureWorkspace({
                         {selected === game.slug ? "Hide" : "Inspect"}
                       </button>
                       {selected === game.slug && (
-                        <p className={styles.diagnostic}>
-                          Loader entry <code>{game.slug}</code> is {game.state}.{" "}
-                          {game.source === "Published"
-                            ? "This game is served from the Carter Games published catalog."
-                            : "This game is served from its pinned imported source."}{" "}
-                          The per-game integrity repair action remains in the
-                          loader control room.
-                        </p>
+                        <div className={styles.diagnostic}>
+                          <p>
+                            Loader entry <code>{game.slug}</code> is{" "}
+                            {game.state}.{" "}
+                            {game.source === "Published"
+                              ? "Served from the Carter Games published catalog."
+                              : "Served from its pinned imported source."}
+                          </p>
+                          {control?.connected && (
+                            <button
+                              className={styles.detailButton}
+                              type="button"
+                              disabled={controlBusy}
+                              onClick={() => {
+                                if (
+                                  window.confirm(
+                                    `Verify and repair the cached assets for ${game.title}?`,
+                                  )
+                                ) {
+                                  setControlAction("repair");
+                                  void sendControl(
+                                    "game-infrastructure-control",
+                                    game.slug,
+                                    undefined,
+                                    "repair",
+                                  );
+                                }
+                              }}
+                            >
+                              Verify / repair this game
+                            </button>
+                          )}
+                        </div>
                       )}
                     </td>
                   </tr>
@@ -280,11 +534,9 @@ export default function GameInfrastructureWorkspace({
             )}
           </div>
           <p className={styles.note}>
-            The loader’s existing authenticated control room remains
-            authoritative for cache repair, retries, and synchronization
-            controls. This section is read-only so the website does not
-            duplicate or weaken the loader’s independent CSRF-protected admin
-            session.
+            Control actions are executed by the loader’s existing CSRF-protected
+            control room. Session credentials remain server-side and expire
+            after one hour; status remains available without connecting.
           </p>
         </>
       )}

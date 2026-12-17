@@ -82,6 +82,11 @@ import {
   visibleRoomMessages,
 } from "@/lib/player-chat/rooms";
 import { agreementVersion } from "@/lib/player-chat/rules";
+import {
+  connectPreloaderAdmin,
+  controlPreloader,
+  preloaderAdminProgress,
+} from "@/lib/player-chat/game-infrastructure";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -258,6 +263,41 @@ export async function POST(request: Request) {
             403,
           );
       }
+      if (
+        action === "game-infrastructure-connect" ||
+        action === "game-infrastructure-control" ||
+        action === "game-infrastructure-disconnect"
+      ) {
+        if (!fullAdmin)
+          return json(
+            { error: "Full administrator authorization required." },
+            403,
+          );
+        if (
+          !allowRequest(
+            "game-infrastructure-control:" + actor,
+            action === "game-infrastructure-connect" ? 6 : 30,
+          )
+        )
+          return json({ error: "Slow down." }, 429);
+        try {
+          if (action === "game-infrastructure-connect")
+            return json(await connectPreloaderAdmin(actor, data.password));
+          if (action === "game-infrastructure-disconnect")
+            return json(await controlPreloader(actor, "disconnect"));
+          return json(await controlPreloader(actor, data.control, data.slug));
+        } catch (error) {
+          return json(
+            {
+              error:
+                error instanceof Error
+                  ? error.message.slice(0, 200)
+                  : "Preloader control failed.",
+            },
+            409,
+          );
+        }
+      }
       if (action === "game-infrastructure-status") {
         if (!fullAdmin)
           return json(
@@ -294,7 +334,13 @@ export async function POST(request: Request) {
               { error: "Game loader returned an invalid status." },
               502,
             );
-          return json({ stats });
+          let control = null;
+          try {
+            control = await preloaderAdminProgress(actor);
+          } catch {
+            // Read-only loader status remains useful while admin control is offline.
+          }
+          return json({ stats, control });
         } catch {
           return json({ error: "Game loader status is unavailable." }, 503);
         }
