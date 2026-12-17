@@ -13,6 +13,7 @@ import {
   administrativeAudit,
   administrativePlayerSearch,
   administrativePlayerRestrictions,
+  administrativePlayerNameHistory,
 } from "@/lib/player-chat/admin-workspace";
 import { POST } from "@/app/api/player-chat/route";
 const key = "c".repeat(64),
@@ -56,6 +57,7 @@ it("rejects unauthorized directory, audit and private inspector/actions on the s
     "admin-room-inspect",
     "admin-room-action",
     "admin-player-restrictions",
+    "admin-player-name-history",
   ])
     expect((await request(action, undefined, {}, false)).status).toBe(403);
 });
@@ -112,6 +114,40 @@ it("paginates and audits a full administrator's account restriction history", as
   ).toThrow("administrator");
   expect(
     (await request("admin-player-restrictions", target, {}, false)).status,
+  ).toBe(403);
+});
+it("returns only retained previous names to full administrators and audits the read", async () => {
+  const target = "name-history-review-" + randomUUID();
+  const now = Date.now();
+  db()
+    .prepare("INSERT INTO players(id,name,seen,mute,ban) VALUES(?,?,?,?,?)")
+    .run(target, "CurrentName", now, 0, 0);
+  db()
+    .prepare(
+      "INSERT INTO community_name_history(user,name,changed) VALUES(?,?,?)",
+    )
+    .run(target, "RecentName", now - 10_000);
+  db()
+    .prepare(
+      "INSERT INTO community_name_history(user,name,changed) VALUES(?,?,?)",
+    )
+    .run(target, "ExpiredName", now - 91 * 86_400_000);
+  expect(administrativePlayerNameHistory(req(), target).history).toEqual([
+    { name: "RecentName", changed: now - 10_000 },
+  ]);
+  expect(
+    db()
+      .prepare(
+        "SELECT count(*) AS count FROM community_audit WHERE action='admin-player-name-history-view' AND target=?",
+      )
+      .get(target) as { count: number },
+  ).toMatchObject({ count: 1 });
+  expect(() => administrativePlayerNameHistory(req(false), target)).toThrow(
+    "administrator",
+  );
+  expect(
+    (await request("admin-player-name-history", target, undefined, false))
+      .status,
   ).toBe(403);
 });
 it("paginates room directory with actual membership/report counts and visibility filters", () => {

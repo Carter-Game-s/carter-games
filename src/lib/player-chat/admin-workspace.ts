@@ -225,6 +225,36 @@ export function administrativePlayerRestrictions(
   };
 }
 
+export function administrativePlayerNameHistory(
+  request: Request,
+  target: unknown,
+) {
+  const actor = administrator(request);
+  if (
+    typeof target !== "string" ||
+    !db().prepare("SELECT 1 FROM players WHERE id=?").get(target)
+  )
+    throw new Error("Player not found.");
+  const history = db()
+    .prepare(
+      "SELECT name,changed FROM community_name_history WHERE user=? AND changed>? ORDER BY id DESC LIMIT 20",
+    )
+    .all(target, Date.now() - nameHistoryRetention);
+  db()
+    .prepare(
+      "INSERT INTO community_audit(actor,action,target,reason,created,result) VALUES(?,?,?,?,?,?)",
+    )
+    .run(
+      actor,
+      "admin-player-name-history-view",
+      target,
+      "Authorized retained name history review",
+      Date.now(),
+      JSON.stringify({ count: history.length }),
+    );
+  return { history, asOf: Date.now() };
+}
+
 // Private evidence is loaded only for a documented, full-administrator review.
 export function administrativeRoomMessages(
   request: Request,

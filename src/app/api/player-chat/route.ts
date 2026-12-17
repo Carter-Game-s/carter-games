@@ -24,6 +24,7 @@ import {
   administrativeAudit,
   administrativePlayerSearch,
   administrativePlayerRestrictions,
+  administrativePlayerNameHistory,
   administrativeRoomMessages,
 } from "@/lib/player-chat/admin-workspace";
 import {
@@ -265,10 +266,7 @@ export async function POST(request: Request) {
             403,
           );
       }
-      if (
-        !fullAdmin &&
-        (action === "set-name" || action === "reset-name")
-      )
+      if (!fullAdmin && (action === "set-name" || action === "reset-name"))
         return json(
           { error: "Full administrator authorization required." },
           403,
@@ -421,6 +419,16 @@ export async function POST(request: Request) {
         return json(
           administrativePlayerRestrictions(request, data.target, data.value),
         );
+      }
+      if (action === "admin-player-name-history") {
+        if (!fullAdmin)
+          return json(
+            { error: "Full administrator authorization required." },
+            403,
+          );
+        if (!allowRequest("admin-player-name-history:" + actor, 30))
+          return json({ error: "Slow down." }, 429);
+        return json(administrativePlayerNameHistory(request, data.target));
       }
       if (action.startsWith("case-")) {
         if (!fullAdmin)

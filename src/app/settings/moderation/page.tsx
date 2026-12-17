@@ -12,6 +12,10 @@ const AdminPlayerRestrictions = dynamic(
   () => import("@/components/player/admin-player-restrictions"),
   { loading: () => <p role="status">Loading restriction history…</p> },
 );
+const AdminPlayerNameHistory = dynamic(
+  () => import("@/components/player/admin-player-name-history"),
+  { loading: () => <p role="status">Loading retained name history…</p> },
+);
 const RelationshipWorkspace = dynamic(
   () => import("@/components/player/relationship-workspace"),
   { loading: () => <p role="status">Loading relationship workspace…</p> },
@@ -1087,6 +1091,13 @@ export default function ModerationPage() {
                         {overview.viewerRole === "admin" && (
                           <AdminPlayerRestrictions
                             key={`restrictions-${chosen.id}`}
+                            target={chosen.id}
+                            moderatorKey={key}
+                          />
+                        )}
+                        {overview.viewerRole === "admin" && (
+                          <AdminPlayerNameHistory
+                            key={`names-${chosen.id}`}
                             target={chosen.id}
                             moderatorKey={key}
                           />
