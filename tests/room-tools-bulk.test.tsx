@@ -228,3 +228,46 @@ it("shows the required reason field for invite-only permission grants", async ()
   );
   expect(window.confirm).toHaveBeenCalledOnce();
 });
+
+it("creates an invitation with the selected bounded expiry and use limit", async () => {
+  const inviteInfo = { ...info, permissions: ["invite"] } as RoomInfo;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => ({ ok: true, json: async () => ({ info: inviteInfo }) })),
+  );
+  const request = vi.fn(async () => ({
+    invite: { token: "a".repeat(64) },
+    info: inviteInfo,
+  }));
+  render(
+    <RoomTools
+      room={room}
+      userId="owner-id"
+      version={0}
+      request={request}
+      changed={vi.fn()}
+      left={vi.fn()}
+    />,
+  );
+  fireEvent.click(screen.getByText("Room information & controls"));
+  await screen.findByRole("button", { name: "Create invitation" });
+  fireEvent.change(screen.getByLabelText("Invitation expiry"), {
+    target: { value: "10080" },
+  });
+  fireEvent.change(screen.getByLabelText("Invitation maximum uses"), {
+    target: { value: "5" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Create invitation" }));
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith("room-invite", {
+      room: "room-id",
+      settings: { minutes: 10080, uses: 5 },
+    }),
+  );
+  expect(await screen.findByRole("status")).toHaveTextContent(
+    "Invitation valid for 7 days and 5 new members.",
+  );
+  expect(
+    (screen.getByLabelText(/Invitation link/) as HTMLInputElement).value,
+  ).toContain("roomInvite=");
+});

@@ -35,6 +35,8 @@ export function RoomTools({
     [reason, setReason] = useState(""),
     [target, setTarget] = useState(""),
     [invite, setInvite] = useState(""),
+    [inviteMinutes, setInviteMinutes] = useState("1440"),
+    [inviteUses, setInviteUses] = useState("10"),
     [operation, setOperation] = useState("mute"),
     [bulkOperation, setBulkOperation] = useState("mute"),
     [duration, setDuration] = useState("15"),
@@ -555,7 +557,10 @@ export function RoomTools({
                         try {
                           const result = await request("room-invite", {
                             room: room.id,
-                            settings: { minutes: 1440, uses: 10 },
+                            settings: {
+                              minutes: Number(inviteMinutes),
+                              uses: Number(inviteUses),
+                            },
                           });
                           setInvite(
                             new URL(
@@ -563,8 +568,14 @@ export function RoomTools({
                               window.location.origin,
                             ).toString(),
                           );
+                          const expiry =
+                            inviteMinutes === "60"
+                              ? "1 hour"
+                              : inviteMinutes === "10080"
+                                ? "7 days"
+                                : "24 hours";
                           setStatus(
-                            "Invitation valid for 24 hours and 10 new members.",
+                            `Invitation valid for ${expiry} and ${inviteUses} new members.`,
                           );
                           changed();
                         } catch (e) {
@@ -576,6 +587,35 @@ export function RoomTools({
                     >
                       Create invitation
                     </button>
+                    <label>
+                      Invitation expires after
+                      <select
+                        aria-label="Invitation expiry"
+                        value={inviteMinutes}
+                        disabled={busy}
+                        onChange={(event) =>
+                          setInviteMinutes(event.target.value)
+                        }
+                      >
+                        <option value="60">1 hour</option>
+                        <option value="1440">24 hours</option>
+                        <option value="10080">7 days</option>
+                      </select>
+                    </label>
+                    <label>
+                      Maximum new members
+                      <select
+                        aria-label="Invitation maximum uses"
+                        value={inviteUses}
+                        disabled={busy}
+                        onChange={(event) => setInviteUses(event.target.value)}
+                      >
+                        <option value="1">1 member</option>
+                        <option value="5">5 members</option>
+                        <option value="10">10 members</option>
+                        <option value="25">25 members</option>
+                      </select>
+                    </label>
                     {invite && (
                       <label>
                         Invitation link — share only with intended members
