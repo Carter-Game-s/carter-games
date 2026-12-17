@@ -324,23 +324,32 @@ export function roomInfo(user: Actor, id: unknown): RoomInfo {
       WHERE rr.room=? AND r.revoked IS NULL AND (r.expires IS NULL OR r.expires>?) ORDER BY r.created DESC LIMIT 50`,
           )
           .all(r.id, Date.now())
-          .map((row) => ({
-            id: String(row.id),
-            kind: String(row.kind),
-            reason: String(row.reason),
-            created: Number(row.created),
-            expires: row.expires === null ? null : Number(row.expires),
-            target: row.target === null ? null : String(row.target),
-            targetName: row.targetName === null ? null : String(row.targetName),
-            revocable:
-              JSON.stringify([r.id]) === row.rooms &&
-              permissions.includes("pause") &&
-              Boolean(
-                user.platformAdmin ||
-                (row.authority === "room" &&
-                  (row.actor === user.id || user.id === r.owner)),
-              ),
-          }))
+          .map((row) => {
+            const permission =
+              row.kind === "mute"
+                ? "mute"
+                : row.kind === "ban"
+                  ? "ban"
+                  : "pause";
+            return {
+              id: String(row.id),
+              kind: String(row.kind),
+              reason: String(row.reason),
+              created: Number(row.created),
+              expires: row.expires === null ? null : Number(row.expires),
+              target: row.target === null ? null : String(row.target),
+              targetName:
+                row.targetName === null ? null : String(row.targetName),
+              revocable:
+                JSON.stringify([r.id]) === row.rooms &&
+                permissions.includes(permission) &&
+                Boolean(
+                  user.platformAdmin ||
+                  (row.authority === "room" &&
+                    (row.actor === user.id || user.id === r.owner)),
+                ),
+            };
+          })
       : [],
     audit: permissions.includes("history")
       ? (db()
@@ -788,7 +797,6 @@ export function manageRoom(
       actor.platformAdmin ? "platform" : "room",
     );
   } else if (action === "revoke") {
-    requireRoom(actor, r.id, "pause");
     const restriction = db()
       .prepare(
         "SELECT r.*,coalesce(a.level,'platform') AS authority FROM community_restrictions r LEFT JOIN community_restriction_authority a ON a.restriction=r.id WHERE r.id=? AND r.scope='rooms'",
@@ -796,6 +804,17 @@ export function manageRoom(
       .get(String(data.restriction ?? ""));
     if (!restriction || JSON.stringify([r.id]) !== restriction.rooms)
       throw new Error("Choose a restriction belonging only to this room.");
+    const permission =
+      restriction.kind === "mute"
+        ? "mute"
+        : restriction.kind === "ban"
+          ? "ban"
+          : restriction.kind === "pause" || restriction.kind === "slow"
+            ? "pause"
+            : null;
+    if (!permission)
+      throw new Error("This restriction cannot be revoked from room controls.");
+    requireRoom(actor, r.id, permission);
     if (!actor.platformAdmin && restriction.authority !== "room")
       throw new Error("Platform-issued restrictions require platform review.");
     if (

@@ -5,6 +5,7 @@ import { db, session } from "@/lib/player-chat/server";
 import {
   createRoom,
   manageRoom,
+  roomInfo,
   roomHistory,
   visibleRoomMessages,
   acceptInvite,
@@ -143,6 +144,46 @@ it("limits room moderator restriction durations and reserves permanent bans for 
     )
     .get(target.id) as { expires: number | null };
   expect(permanent.expires).toBeNull();
+});
+it("lets a room moderator revoke their own mute without pause permission", () => {
+  const { owner, member, room } = fixture();
+  const target = session("");
+  acceptInvite(member, createInvite(owner, room.id, {}).token);
+  acceptInvite(target, createInvite(owner, room.id, {}).token);
+  manageRoom(owner, room.id, "permission", {
+    target: member.id,
+    permission: "mute",
+    allowed: true,
+    reason,
+  });
+  manageRoom(owner, room.id, "permission", {
+    target: member.id,
+    permission: "history",
+    allowed: true,
+    reason,
+  });
+  manageRoom(member, room.id, "mute", {
+    target: target.id,
+    reason,
+    minutes: 15,
+  });
+  const info = roomInfo(member, room.id);
+  expect(info.permissions).toContain("mute");
+  expect(info.permissions).not.toContain("pause");
+  const mute = info.restrictions.find(
+    (restriction) => restriction.kind === "mute",
+  );
+  if (!mute) throw new Error("Expected the room mute to be visible.");
+  expect(mute.revocable).toBe(true);
+  manageRoom(member, room.id, "revoke", {
+    restriction: mute.id,
+    reason: "Reviewed the room restriction",
+  });
+  expect(
+    db()
+      .prepare("SELECT revoked FROM community_restrictions WHERE id=?")
+      .get(mute.id)?.revoked,
+  ).toBeTypeOf("number");
 });
 it("bounds reconciliation input and does not expose IDs from other rooms", () => {
   const a = fixture(),
