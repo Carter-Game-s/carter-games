@@ -1,33 +1,27 @@
-import { spawn } from "bun";
 import { writeFile } from "node:fs/promises";
 import { gzipSync } from "node:zlib";
 
-const revision = "c9c8b513a27155bf37c4ab3dee74e99b12b895ba";
-const [source, output] = process.argv.slice(2);
+const [output] = process.argv.slice(2);
+const baseUrl =
+  "https://raw.githubusercontent.com/Carter-Game-s/carter-games/master/game-assets/pack-five-nights-at-epsteins";
 
-if (!source || !output) {
-  throw new Error(
-    "Usage: bun tools/bundle-fnae.ts <pinned-source-repository> <output.html>",
-  );
+if (!output) {
+  throw new Error("Usage: bun tools/bundle-fnae.ts <output.html>");
 }
 
 async function read(file: string): Promise<Buffer> {
-  const proc = spawn(["git", "-C", source, "show", `${revision}:${file}`], {
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const [stdout, stderr, exitCode] = await Promise.all([
-    new Response(proc.stdout).arrayBuffer(),
-    new Response(proc.stderr).text(),
-    proc.exited,
-  ]);
-  if (exitCode !== 0) {
-    throw new Error(`Failed to read ${file} from git: ${stderr.trim()}`);
+  const url = `${baseUrl}/${file}`;
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(`Failed to fetch ${url}: ${res.status} ${res.statusText}`);
   }
-  return Buffer.from(stdout);
+  return Buffer.from(await res.arrayBuffer());
 }
 
-async function readParts(prefix: string, parts = [1, 2, 3]): Promise<Buffer> {
+async function readParts(
+  prefix: string,
+  parts = ["000", "001", "002"],
+): Promise<Buffer> {
   const buffers = await Promise.all(
     parts.map((index) => read(`${prefix}${index}`)),
   );
@@ -37,7 +31,7 @@ async function readParts(prefix: string, parts = [1, 2, 3]): Promise<Buffer> {
 const cacheCall =
   "n=m.companyName&&m.productName?m.cachedFetch:m.fetchWithProgress";
 
-// Read everything in parallel
+// Fetch everything in parallel directly from GitHub
 const [data, wasm, video, framework, loaderRaw, services] = await Promise.all([
   readParts("Build/fnae.data.part"),
   readParts("Build/fnae.wasm.part"),
@@ -276,5 +270,5 @@ if (sizeBytes > 150 * 1024 * 1024) {
 
 await writeFile(output, html);
 console.log(
-  `Bundled pinned Unity assets into ${(sizeBytes / 1e6).toFixed(2)} MB. No external requests are needed.`,
+  `Bundled Unity assets from GitHub into ${(sizeBytes / 1e6).toFixed(2)} MB. No external requests are needed.`,
 );
