@@ -132,6 +132,17 @@ it("limits room moderator restriction durations and reserves permanent bans for 
     .get(target.id) as { expires: number };
   expect(restriction.expires).toBeGreaterThanOrEqual(before + 60 * 60_000);
   expect(restriction.expires).toBeLessThanOrEqual(Date.now() + 60 * 60_000);
+  manageRoom(owner, room.id, "ban", {
+    target: target.id,
+    reason,
+    minutes: null,
+  });
+  const permanent = db()
+    .prepare(
+      "SELECT expires FROM community_restrictions WHERE target=? AND kind='ban' ORDER BY created DESC LIMIT 1",
+    )
+    .get(target.id) as { expires: number | null };
+  expect(permanent.expires).toBeNull();
 });
 it("bounds reconciliation input and does not expose IDs from other rooms", () => {
   const a = fixture(),
