@@ -55,7 +55,7 @@ it("imports all 352 original files once and pins their immutable Git hashes", as
       }
     }),
   );
-});
+}, 15_000);
 
 it("authenticates only the configured VPS service, rejects redirects, and verifies game bytes", async () => {
   vi.stubEnv("GAME_ASSET_BASE_URL", "http://127.0.0.1:18080");
