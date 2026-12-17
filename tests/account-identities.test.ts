@@ -45,6 +45,15 @@ function account() {
   registerAccount(user.id, username, password);
   return { user: getUser(user.id)!, username };
 }
+it("allows administrators to set a public username without changing the saved login name", () => {
+  const { user, username } = account();
+  const publicName = unique("AdminSet");
+  moderate("set-name", user.id, publicName);
+  expect(getUser(user.id)!.name).toBe(publicName);
+  expect(savedLoginName(user.id)).toBe(username);
+  expect(loginAccount(username, password).name).toBe(publicName);
+  expect(() => loginAccount(publicName, password)).toThrow("Invalid");
+});
 it("keeps permanent login, password hash/salt, permissions and sessions when display names change or reset", () => {
   const { user, username } = account();
   db()
