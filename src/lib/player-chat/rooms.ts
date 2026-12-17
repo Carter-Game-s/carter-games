@@ -301,7 +301,9 @@ export function roomInfo(user: Actor, id: unknown): RoomInfo {
     reports: permissions.includes("reports")
       ? (db()
           .prepare(
-            "SELECT id,message,target,text,reason,created,status,resolution FROM community_room_reports WHERE room=? ORDER BY id DESC LIMIT 50",
+            `SELECT rr.id,rr.message,rr.target,p.name AS targetName,rr.text,rr.reason,rr.created,rr.status,rr.resolution
+             FROM community_room_reports rr LEFT JOIN players p ON p.id=rr.target
+             WHERE rr.room=? ORDER BY rr.id DESC LIMIT 50`,
           )
           .all(r.id) as RoomInfo["reports"])
       : [],

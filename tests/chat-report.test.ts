@@ -7,6 +7,7 @@ import {
   createInvite,
   createRoom,
   reportRoomMessage,
+  roomInfo,
 } from "@/lib/player-chat/rooms";
 
 beforeAll(() => {
@@ -92,4 +93,9 @@ it("rejects room self-reports and returns duplicate state while preserving evide
       )
       .get(room.id, message, "Reported room text")?.count,
   ).toBe(1);
+  expect(
+    roomInfo(owner, room.id).reports.find(
+      (report) => report.message === message,
+    ),
+  ).toMatchObject({ targetName: owner.name, status: "pending" });
 });

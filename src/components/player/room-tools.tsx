@@ -811,8 +811,11 @@ export function RoomTools({
                 {info.reports.map((r) => (
                   <article key={r.id}>
                     <p>
-                      {r.status} · {r.reason}
+                      <strong>{r.status}</strong> · Report {r.id} · Reported
+                      {r.targetName ? ` ${r.targetName}` : " account"} ·{" "}
+                      {new Date(r.created).toLocaleString("en-US")}
                     </p>
+                    <p>{r.reason}</p>
                     <blockquote>{r.text}</blockquote>
                     {r.status === "pending" && (
                       <div className={styles.roomActions}>

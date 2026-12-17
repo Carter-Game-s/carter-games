@@ -52,6 +52,7 @@ export type RoomInfo = {
     id: number;
     message: number;
     target: string;
+    targetName: string | null;
     text: string;
     reason: string;
     created: number;
