@@ -167,6 +167,36 @@ it("enforces denials through real requests despite forged frontend permission st
       .status,
   ).toBe(200);
 });
+it("does not return report, message, note or player records without their capabilities", async () => {
+  const mod = saved();
+  for (const permission of [
+    "reports.manage",
+    "reports.priority",
+    "messages.hide",
+    "users.warn",
+    "users.note",
+    "users.mute",
+    "users.unmute",
+    "users.label",
+  ] as const)
+    changeModeratorPermission(root(), {
+      user: mod.id,
+      permission,
+      allowed: false,
+      reason: `Limit access to ${permission} records.`,
+    });
+
+  const response = await call(issueSession(mod.id), "");
+  expect(response.status).toBe(200);
+  const body = await response.json();
+  expect(body.reports).toEqual([]);
+  expect(body.messages).toEqual([]);
+  expect(body.notes).toEqual([]);
+  expect(body.players).toEqual([]);
+  expect(body.playerStats).toEqual([]);
+  expect(body.restricted).toEqual([]);
+  expect(body.totals.openReports).toBe(0);
+});
 it("blocks every administrative request after dashboard denial and all privileges after demotion", async () => {
   const mod = saved(),
     target = saved(false),

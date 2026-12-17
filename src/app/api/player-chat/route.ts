@@ -552,8 +552,44 @@ export async function POST(request: Request) {
           id: actor,
           kind: fullAdmin ? "administrator" : "moderator",
         });
+      const overview = review(fullAdmin);
+      if (communityModerator) {
+        const canReviewReports =
+          permissions.includes("reports.manage") ||
+          permissions.includes("reports.priority");
+        const canReviewMessages = permissions.includes("messages.hide");
+        const userReviewCapabilities = [
+          "users.warn",
+          "users.note",
+          "users.mute",
+          "users.unmute",
+          "users.label",
+        ] as const;
+        const canReviewUsers = userReviewCapabilities.some((permission) =>
+          permissions.includes(permission),
+        );
+        if (!canReviewReports) {
+          overview.reports = [];
+          if (overview.totals) overview.totals.openReports = 0;
+          overview.playerStats = overview.playerStats?.map((row) => ({
+            ...row,
+            reports: 0,
+          }));
+        }
+        if (!canReviewMessages) overview.messages = [];
+        if (!permissions.includes("users.note")) overview.notes = [];
+        if (!canReviewUsers) {
+          overview.players = [];
+          overview.playerStats = [];
+        }
+        if (
+          !permissions.includes("users.mute") &&
+          !permissions.includes("users.unmute")
+        )
+          overview.restricted = [];
+      }
       return json({
-        ...review(fullAdmin),
+        ...overview,
         viewerRole: communityModerator ? "community_moderator" : "admin",
         viewerPermissions: fullAdmin ? ["*"] : permissions,
       });
