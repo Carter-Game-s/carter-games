@@ -155,6 +155,76 @@ export function administrativePlayerSearch(request: Request, value: unknown) {
   };
 }
 
+export function administrativePlayerRestrictions(
+  request: Request,
+  target: unknown,
+  value: unknown,
+) {
+  const actor = administrator(request);
+  if (
+    typeof target !== "string" ||
+    !db().prepare("SELECT 1 FROM players WHERE id=?").get(target)
+  )
+    throw new Error("Player not found.");
+  const data =
+    value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  let before: { created: number; id: string } | null = null;
+  if (data.before !== undefined) {
+    const cursor = data.before as { created?: unknown; id?: unknown } | null;
+    if (
+      !cursor ||
+      !Number.isSafeInteger(cursor.created) ||
+      Number(cursor.created) < 0 ||
+      typeof cursor.id !== "string" ||
+      cursor.id.length > 128
+    )
+      throw new Error("Invalid restriction history cursor.");
+    before = cursor as { created: number; id: string };
+  }
+  const rows = db()
+    .prepare(
+      `SELECT r.id,r.kind,r.scope,r.rooms,r.reason,r.actor,r.created,r.expires,
+        r.revoked,r.revoker,r.revocation_reason AS revocationReason,r.seconds,
+        coalesce(a.level,'platform') AS authority
+       FROM community_restrictions r
+       LEFT JOIN community_restriction_authority a ON a.restriction=r.id
+       WHERE r.target=? AND (? IS NULL OR r.created<? OR (r.created=? AND r.id<?))
+       ORDER BY r.created DESC,r.id DESC LIMIT 31`,
+    )
+    .all(
+      target,
+      before?.created ?? null,
+      before?.created ?? 0,
+      before?.created ?? 0,
+      before?.id ?? "",
+    ) as Array<Record<string, unknown>>;
+  const more = rows.length > 30;
+  if (more) rows.pop();
+  const last = rows.at(-1);
+  db()
+    .prepare(
+      "INSERT INTO community_audit(actor,action,target,reason,created,result) VALUES(?,?,?,?,?,?)",
+    )
+    .run(
+      actor,
+      "admin-player-restrictions-view",
+      target,
+      "Authorized player restriction history review",
+      Date.now(),
+      JSON.stringify({ count: rows.length, before }),
+    );
+  return {
+    restrictions: rows,
+    next:
+      more && last
+        ? { created: Number(last.created), id: String(last.id) }
+        : null,
+    asOf: Date.now(),
+  };
+}
+
 // Private evidence is loaded only for a documented, full-administrator review.
 export function administrativeRoomMessages(
   request: Request,

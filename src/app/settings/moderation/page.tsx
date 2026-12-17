@@ -8,6 +8,10 @@ const WarningHistory = dynamic(
   () => import("@/components/player/warning-history"),
   { loading: () => <p role="status">Loading warning history…</p> },
 );
+const AdminPlayerRestrictions = dynamic(
+  () => import("@/components/player/admin-player-restrictions"),
+  { loading: () => <p role="status">Loading restriction history…</p> },
+);
 const RelationshipWorkspace = dynamic(
   () => import("@/components/player/relationship-workspace"),
   { loading: () => <p role="status">Loading relationship workspace…</p> },
@@ -330,9 +334,14 @@ export default function ModerationPage() {
       const found = Array.isArray(result.players)
         ? (result.players as Player[])
         : [];
-      setDirectoryPlayers((current) =>
-        before && current ? [...current, ...found] : found,
-      );
+      setDirectoryPlayers((current) => [
+        ...new Map(
+          (before && current ? [...current, ...found] : found).map((player) => [
+            player.id,
+            player,
+          ]),
+        ).values(),
+      ]);
       setDirectoryNext(result.next ?? null);
     } catch (caught) {
       if (
@@ -787,9 +796,9 @@ export default function ModerationPage() {
                             p.mute > overview.asOf ||
                             p.ban > overview.asOf),
                       )
-                      .map((p) => (
+                      .map((p, index) => (
                         <button
-                          key={p.id}
+                          key={`${p.id}-${index}`}
                           className={styles.player}
                           aria-pressed={chosen?.id === p.id}
                           onClick={() => selectPlayer(p.id)}
@@ -1069,12 +1078,19 @@ export default function ModerationPage() {
                             chosen.role === "community_moderator"
                           ) && (
                             <WarningHistory
-                              key={chosen.id}
+                              key={`warnings-${chosen.id}`}
                               target={chosen.id}
                               moderatorKey={key}
                               version={overview.audit[0]?.created ?? 0}
                             />
                           )}
+                        {overview.viewerRole === "admin" && (
+                          <AdminPlayerRestrictions
+                            key={`restrictions-${chosen.id}`}
+                            target={chosen.id}
+                            moderatorKey={key}
+                          />
+                        )}
                         {overview.notes
                           .filter((n) => n.user === chosen.id)
                           .map((n) => (
@@ -1345,8 +1361,8 @@ export default function ModerationPage() {
                     </p>
                     {roster
                       .filter((p) => p.username)
-                      .map((p) => (
-                        <div className={styles.row} key={p.id}>
+                      .map((p, index) => (
+                        <div className={styles.row} key={`${p.id}-${index}`}>
                           <div>
                             <strong>{p.moderatorName || p.username}</strong>
                             <p className={styles.meta}>

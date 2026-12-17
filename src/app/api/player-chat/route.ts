@@ -23,6 +23,7 @@ import {
   administrativeRooms,
   administrativeAudit,
   administrativePlayerSearch,
+  administrativePlayerRestrictions,
   administrativeRoomMessages,
 } from "@/lib/player-chat/admin-workspace";
 import {
@@ -408,6 +409,18 @@ export async function POST(request: Request) {
         if (!allowRequest("admin-player-search:" + actor, 30))
           return json({ error: "Slow down." }, 429);
         return json(administrativePlayerSearch(request, data.value));
+      }
+      if (action === "admin-player-restrictions") {
+        if (!fullAdmin)
+          return json(
+            { error: "Full administrator authorization required." },
+            403,
+          );
+        if (!allowRequest("admin-player-restrictions:" + actor, 30))
+          return json({ error: "Slow down." }, 429);
+        return json(
+          administrativePlayerRestrictions(request, data.target, data.value),
+        );
       }
       if (action.startsWith("case-")) {
         if (!fullAdmin)

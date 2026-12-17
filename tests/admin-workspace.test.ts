@@ -12,6 +12,7 @@ import {
   administrativeRooms,
   administrativeAudit,
   administrativePlayerSearch,
+  administrativePlayerRestrictions,
 } from "@/lib/player-chat/admin-workspace";
 import { POST } from "@/app/api/player-chat/route";
 const key = "c".repeat(64),
@@ -54,8 +55,64 @@ it("rejects unauthorized directory, audit and private inspector/actions on the s
     "admin-audit",
     "admin-room-inspect",
     "admin-room-action",
+    "admin-player-restrictions",
   ])
     expect((await request(action, undefined, {}, false)).status).toBe(403);
+});
+it("paginates and audits a full administrator's account restriction history", async () => {
+  const target = "restriction-history-" + randomUUID();
+  db()
+    .prepare("INSERT INTO players(id,name,seen,mute,ban) VALUES(?,?,?,?,?)")
+    .run(target, "Restriction history", Date.now(), 0, 0);
+  const created = Date.now();
+  for (let i = 0; i < 32; i++)
+    db()
+      .prepare(
+        `INSERT INTO community_restrictions
+          (id,kind,scope,rooms,target,reason,actor,created,expires,seconds)
+         VALUES(?,?,?,?,?,?,?,?,?,?)`,
+      )
+      .run(
+        `history-${String(i).padStart(2, "0")}`,
+        i % 2 ? "mute" : "ban",
+        i % 3 ? "platform" : "rooms",
+        i % 3 ? "[]" : '["room-one"]',
+        target,
+        "Documented test restriction " + i,
+        "test-moderator",
+        created - i,
+        i % 2 ? created + 60_000 : null,
+        0,
+      );
+  const first = administrativePlayerRestrictions(req(), target, {});
+  expect(first.restrictions).toHaveLength(30);
+  expect(first.next).not.toBeNull();
+  expect(first.restrictions[0]).toMatchObject({
+    id: "history-00",
+    authority: "platform",
+  });
+  const second = administrativePlayerRestrictions(req(), target, {
+    before: first.next,
+  });
+  expect(second.restrictions).toHaveLength(2);
+  expect(
+    second.restrictions.some((row) =>
+      first.restrictions.some((prior) => prior.id === row.id),
+    ),
+  ).toBe(false);
+  expect(
+    db()
+      .prepare(
+        "SELECT count(*) AS count FROM community_audit WHERE action='admin-player-restrictions-view' AND target=?",
+      )
+      .get(target) as { count: number },
+  ).toMatchObject({ count: 2 });
+  expect(() =>
+    administrativePlayerRestrictions(req(false), target, {}),
+  ).toThrow("administrator");
+  expect(
+    (await request("admin-player-restrictions", target, {}, false)).status,
+  ).toBe(403);
 });
 it("paginates room directory with actual membership/report counts and visibility filters", () => {
   for (let i = 0; i < 34; i++)

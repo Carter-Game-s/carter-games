@@ -15,7 +15,10 @@ it("searches the full account directory from the player workspace and opens its 
         body,
         headers: new Headers(init?.headers),
       });
-      if (body.action === "admin-player-search")
+      if (body.action === "admin-player-search") {
+        const pageTwo = Boolean(
+          (body.value as { before?: unknown } | undefined)?.before,
+        );
         return Response.json({
           players: [
             {
@@ -32,9 +35,28 @@ it("searches the full account directory from the player workspace and opens its 
               reports: 1,
               roomMessages: 4,
             },
+            ...(pageTwo
+              ? [
+                  {
+                    id: "second-account-id",
+                    name: "Second Account",
+                    username: "second-login",
+                    role: "player",
+                    label: null,
+                    seen: Date.now() - 31 * 86_400_000,
+                    mute: 0,
+                    ban: 0,
+                    messages: 1,
+                    recentMessages: 0,
+                    reports: 0,
+                    roomMessages: 0,
+                  },
+                ]
+              : []),
           ],
-          next: null,
+          next: pageTwo ? null : { seen: 1, id: "stable-account-id" },
         });
+      }
       return Response.json({
         asOf: Date.now(),
         online: 0,
@@ -67,6 +89,10 @@ it("searches the full account directory from the player workspace and opens its 
     { target: { value: "saved-login" } },
   );
   fireEvent.click(screen.getByRole("button", { name: "Search all accounts" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Load more accounts" }),
+  );
+  expect(await screen.findByText(/2 accounts loaded/)).toBeTruthy();
   fireEvent.click(await screen.findByRole("button", { name: /Older Account/ }));
 
   expect(
@@ -83,4 +109,7 @@ it("searches the full account directory from the player workspace and opens its 
   expect(search?.headers.get("X-Player-Moderator-Key")).toBe(
     "owner fixture key",
   );
+  expect(
+    requests.filter((request) => request.body.action === "admin-player-search"),
+  ).toHaveLength(2);
 });
