@@ -491,6 +491,10 @@
 .roomMembers { max-height: 10rem; overflow: auto; padding: 0; }
 .roomMembers li { display: flex; justify-content: space-between; gap: .5rem; padding: .2rem 0; }
 .roomMembers small { color: var(--muted); }
+.roomModerationBulk { border-top: 1px solid var(--line); margin-top: .75rem; }
+.roomModerationTargets { display: grid; grid-template-columns: repeat(auto-fit,minmax(9rem,1fr)); gap: .25rem .75rem; max-height: 10rem; overflow: auto; }
+.roomModerationTargets label { display: flex; align-items: center; gap: .45rem; min-width: 0; }
+.roomModerationTargets input { width: auto; flex: none; }
 .roomDirectory { flex: none; border-bottom: 1px solid var(--line); font-size: .8rem; }
 .roomDirectory summary { padding: .5rem .85rem; cursor: pointer; min-height: 36px; }
 .roomDirectory nav { max-height: min(45dvh,23rem); overflow: auto; overscroll-behavior: contain; padding: .5rem .85rem; }

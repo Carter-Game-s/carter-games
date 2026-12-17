@@ -36,6 +36,8 @@ export function RoomTools({
     [target, setTarget] = useState(""),
     [invite, setInvite] = useState(""),
     [operation, setOperation] = useState("mute"),
+    [bulkOperation, setBulkOperation] = useState("mute"),
+    [bulkTargets, setBulkTargets] = useState<string[]>([]),
     [permission, setPermission] = useState<string>("send"),
     [allowed, setAllowed] = useState(true);
   useEffect(() => {
@@ -115,6 +117,50 @@ export function RoomTools({
       if (room.memberRole) left();
     } catch (e) {
       setError((e as Error).message);
+    }
+  }
+  async function bulkModerate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !info || !reason.trim() || bulkTargets.length === 0) return;
+    if (
+      !window.confirm(
+        `Apply ${bulkOperation} to ${bulkTargets.length} selected room members? Each action will be checked and recorded separately.`,
+      )
+    )
+      return;
+    setBusy(true);
+    setError("");
+    let completed = 0;
+    const failures: string[] = [];
+    try {
+      for (const target of bulkTargets) {
+        try {
+          const result = await request("room-manage", {
+            room: room.id,
+            action: bulkOperation,
+            settings: {
+              reason: reason.trim(),
+              target,
+              ...(bulkOperation === "mute" || bulkOperation === "ban"
+                ? { minutes: 15 }
+                : {}),
+            },
+          });
+          if (result.info) setInfo(result.info as RoomInfo);
+          completed++;
+        } catch {
+          failures.push(target);
+        }
+      }
+      setBulkTargets([]);
+      setStatus(
+        failures.length
+          ? `${completed} actions applied; ${failures.length} failed. Refresh the member list and review permissions.`
+          : `${completed} room actions applied and audited.`,
+      );
+      changed();
+    } finally {
+      setBusy(false);
     }
   }
   function save(event: FormEvent<HTMLFormElement>) {
@@ -207,6 +253,73 @@ export function RoomTools({
                 </li>
               ))}
             </ul>
+            {(can("mute") || can("kick") || can("ban")) && (
+              <form
+                className={styles.roomModerationBulk}
+                onSubmit={bulkModerate}
+              >
+                <h3>Bulk member moderation</h3>
+                <p>
+                  Select up to 10 members. The server checks every action
+                  against the room and platform permissions; each successful
+                  action is recorded independently.
+                </p>
+                <div className={styles.roomModerationTargets}>
+                  {info.members
+                    .filter((m) => m.id !== room.owner && m.id !== userId)
+                    .map((m) => (
+                      <label key={m.id}>
+                        <input
+                          type="checkbox"
+                          checked={bulkTargets.includes(m.id)}
+                          disabled={
+                            busy ||
+                            (!bulkTargets.includes(m.id) &&
+                              bulkTargets.length >= 10)
+                          }
+                          onChange={(event) =>
+                            setBulkTargets((current) =>
+                              event.target.checked
+                                ? [...current, m.id]
+                                : current.filter((id) => id !== m.id),
+                            )
+                          }
+                        />
+                        {m.name}
+                      </label>
+                    ))}
+                </div>
+                <label>
+                  Action for selected members
+                  <select
+                    value={bulkOperation}
+                    onChange={(event) => setBulkOperation(event.target.value)}
+                  >
+                    {can("mute") && (
+                      <option value="mute">Mute 15 minutes</option>
+                    )}
+                    {can("kick") && (
+                      <option value="kick">
+                        Kick, block rejoin for 5 minutes
+                      </option>
+                    )}
+                    {can("ban") && <option value="ban">Ban 15 minutes</option>}
+                  </select>
+                </label>
+                <button
+                  disabled={
+                    busy ||
+                    bulkTargets.length === 0 ||
+                    reason.trim().length < 3 ||
+                    !["mute", "kick", "ban"].some(
+                      (action) => action === bulkOperation && can(action),
+                    )
+                  }
+                >
+                  Apply to {bulkTargets.length || "selected"}
+                </button>
+              </form>
+            )}
             {(can("settings") ||
               can("mute") ||
               can("pause") ||
