@@ -17,6 +17,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
+    "test:deployment-worker": "python3 tests/deployment-control.test.py",
     "test:e2e": "playwright test",
     "validate:games": "bun tools/validate-games.ts",
     "format": "prettier --write .",

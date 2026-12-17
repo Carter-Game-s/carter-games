@@ -65,5 +65,8 @@ jobs:
       - name: Run tests
         run: bun run test
 
+      - name: Test restricted deployment worker
+        run: bun run test:deployment-worker
+
       - name: Production build
         run: bun run build
