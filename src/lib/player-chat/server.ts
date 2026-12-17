@@ -1,4 +1,4 @@
-import { warningHistorySchema } from "./warning-schema";
+successfully downloaded text file (SHA: 68dc26a05a87ffcd9a75ca7916f4020734e219a9)import { warningHistorySchema } from "./warning-schema";
 import {
   recordWarning,
   recordWarningClear,
@@ -1095,6 +1095,7 @@ export function moderate(
     const player = typeof target === "string" ? getUser(target) : undefined;
     if (!player) throw new Error("Player not found.");
     if (action === "reset-name") rename(player, "reset");
+    else if (action === "set-name") rename(player, value);
     else if (action === "set-label") {
       const label = clean(value, 32);
       if (label.length < 2)
