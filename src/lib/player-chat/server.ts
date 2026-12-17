@@ -893,6 +893,7 @@ export function review(
     notes?: boolean;
     users?: boolean;
     restrictions?: boolean;
+    audit?: boolean;
   } = {},
 ) {
   ensurePlayerRooms();
@@ -903,6 +904,7 @@ export function review(
     notes: visibility.notes ?? true,
     users: visibility.users ?? true,
     restrictions: visibility.restrictions ?? true,
+    audit: visibility.audit ?? true,
   };
   const reportPage = canRead.reports
     ? readMainReportPage(null)
@@ -971,11 +973,13 @@ export function review(
       : [],
     reports: reportPage.reports,
     reportsNext: reportPage.next,
-    audit: db()
-      .prepare(
-        "SELECT action,target,created FROM moderation ORDER BY id DESC LIMIT 60",
-      )
-      .all(),
+    audit: canRead.audit
+      ? db()
+          .prepare(
+            "SELECT action,target,created FROM moderation ORDER BY id DESC LIMIT 60",
+          )
+          .all()
+      : [],
     restricted: canRead.restrictions
       ? db()
           .prepare(

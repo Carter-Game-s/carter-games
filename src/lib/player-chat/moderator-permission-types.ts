@@ -9,6 +9,7 @@ export const moderatorCapabilities = [
   ["users.mute", "Issue existing platform-wide mutes"],
   ["users.unmute", "Revoke existing legacy mutes"],
   ["users.label", "Manage saved player labels"],
+  ["audit.view", "View the main moderation activity feed"],
 ] as const;
 export type ModeratorCapability = (typeof moderatorCapabilities)[number][0];
 const actions: Record<string, ModeratorCapability> = {

@@ -602,6 +602,7 @@ export default function ModerationPage() {
                     permissions.has("reports.manage") ||
                     permissions.has("reports.priority")
                   );
+                if (name === "Activity") return permissions.has("audit.view");
                 if (name === "Players")
                   return [
                     "users.warn",

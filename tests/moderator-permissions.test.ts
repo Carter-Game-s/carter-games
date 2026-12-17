@@ -66,6 +66,7 @@ it("preserves existing moderator defaults and grants nothing to regular users/gu
     player = saved(false),
     guest = session("");
   expect(moderatorPermissions(mod.id)).toContain("users.mute");
+  expect(moderatorPermissions(mod.id)).toContain("audit.view");
   expect(moderatorPermissions(player.id)).toEqual([]);
   expect(moderatorPermissions(guest.id)).toEqual([]);
   expect(permissionForModeratorAction("__proto__")).toBeUndefined();
@@ -196,6 +197,9 @@ it("does not return report, message, note or player records without their capabi
   db()
     .prepare("INSERT INTO player_notes(user,text,created) VALUES(?,?,?)")
     .run(target.id, "Private moderator note", Date.now());
+  db()
+    .prepare("INSERT INTO moderation(action,target,created) VALUES(?,?,?)")
+    .run("mute", target.id, Date.now());
   for (const permission of [
     "reports.manage",
     "reports.priority",
@@ -205,6 +209,7 @@ it("does not return report, message, note or player records without their capabi
     "users.mute",
     "users.unmute",
     "users.label",
+    "audit.view",
   ] as const)
     changeModeratorPermission(root(), {
       user: mod.id,
@@ -222,6 +227,7 @@ it("does not return report, message, note or player records without their capabi
   expect(body.players).toEqual([]);
   expect(body.playerStats).toEqual([]);
   expect(body.restricted).toEqual([]);
+  expect(body.audit).toEqual([]);
   expect(body.totals.openReports).toBe(0);
   expect(
     (await call(issueSession(mod.id), "admin-report-page", null)).status,

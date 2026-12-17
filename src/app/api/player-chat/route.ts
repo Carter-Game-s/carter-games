@@ -595,8 +595,10 @@ export async function POST(request: Request) {
         notes: fullAdmin || permissions.includes("users.note"),
         users: canReviewUsers,
         restrictions: canReviewRestrictions,
+        audit: fullAdmin || permissions.includes("audit.view"),
       });
       if (communityModerator) {
+        if (!permissions.includes("audit.view")) overview.audit = [];
         if (!canReviewReports) {
           overview.reports = [];
           overview.reportsNext = null;
