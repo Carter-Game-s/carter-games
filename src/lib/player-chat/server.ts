@@ -736,33 +736,42 @@ export function report(user: User, message: number, reason: unknown) {
   if (!row) throw new Error("Select a recent player message.");
   if (row.user === user.id)
     throw new Error("Choose a message from another player.");
-  if (
-    db()
-      .prepare("SELECT 1 FROM reports WHERE reporter=? AND message=?")
-      .get(user.id, message)
-  )
-    return false;
-  if (
-    Number(
+  db().exec("BEGIN IMMEDIATE");
+  try {
+    if (
       db()
-        .prepare("SELECT COUNT(*) AS count FROM reports WHERE resolved=0")
-        .get()?.count,
-    ) >= 3000
-  )
-    throw new Error("Report queue is full. Try again later.");
-  const result = db()
-    .prepare(
-      "INSERT OR IGNORE INTO reports(reporter,user,message,text,reason,created) VALUES(?,?,?,?,?,?)",
+        .prepare("SELECT 1 FROM reports WHERE reporter=? AND message=?")
+        .get(user.id, message)
+    ) {
+      db().exec("COMMIT");
+      return false;
+    }
+    if (
+      Number(
+        db()
+          .prepare("SELECT COUNT(*) AS count FROM reports WHERE resolved=0")
+          .get()?.count,
+      ) >= 3000
     )
-    .run(
-      user.id,
-      String(row.user),
-      message,
-      String(row.text),
-      clean(reason, 250),
-      Date.now(),
-    );
-  return result.changes > 0;
+      throw new Error("Report queue is full. Try again later.");
+    const result = db()
+      .prepare(
+        "INSERT OR IGNORE INTO reports(reporter,user,message,text,reason,created) VALUES(?,?,?,?,?,?)",
+      )
+      .run(
+        user.id,
+        String(row.user),
+        message,
+        String(row.text),
+        clean(reason, 250),
+        Date.now(),
+      );
+    db().exec("COMMIT");
+    return result.changes > 0;
+  } catch (error) {
+    db().exec("ROLLBACK");
+    throw error;
+  }
 }
 
 export function isAdmin(request: Request) {

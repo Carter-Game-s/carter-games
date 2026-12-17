@@ -99,3 +99,44 @@ it("rejects room self-reports and returns duplicate state while preserving evide
     ),
   ).toMatchObject({ targetName: owner.name, status: "pending" });
 });
+
+it("keeps the global report queue at its cap and still accepts duplicates", () => {
+  const sender = session(""),
+    reporter = session("");
+  const message = (nonce: string) =>
+    Number(
+      db()
+        .prepare(
+          "INSERT INTO messages(user,nonce,name,text,created,announcement) VALUES(?,?,?,?,?,0)",
+        )
+        .run(sender.id, nonce, sender.name, "Flagged global text", Date.now())
+        .lastInsertRowid,
+    );
+  const outstanding = Number(
+    db().prepare("SELECT COUNT(*) AS count FROM reports WHERE resolved=0").get()
+      ?.count,
+  );
+  const seed = db().prepare(
+    "INSERT INTO reports(reporter,user,message,text,reason,created) VALUES(?,?,?,?,?,?)",
+  );
+  for (let index = outstanding; index < 2999; index++)
+    seed.run(
+      `queue-seed-${index}`,
+      sender.id,
+      1_000_000 + index,
+      "Evidence",
+      "Queue capacity fixture",
+      Date.now(),
+    );
+
+  const accepted = message(randomUUID());
+  expect(report(reporter, accepted, "At the queue boundary")).toBe(true);
+  expect(report(reporter, accepted, "Duplicate at capacity")).toBe(false);
+  expect(
+    db().prepare("SELECT COUNT(*) AS count FROM reports WHERE resolved=0").get()
+      ?.count,
+  ).toBe(3000);
+  expect(() =>
+    report(reporter, message(randomUUID()), "Over queue cap"),
+  ).toThrow("Report queue is full");
+});
