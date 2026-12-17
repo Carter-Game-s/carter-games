@@ -947,20 +947,45 @@ export function reportRoomMessage(
       )
       .get(r.id, Number(message));
   if (!row) throw new Error("Message not found.");
-  db()
-    .prepare(
-      "INSERT OR IGNORE INTO community_room_reports(room,message,reporter,target,text,reason,created) VALUES(?,?,?,?,?,?,?)",
+  if (row.user === user.id)
+    throw new Error("Choose a message from another room member.");
+  const created = transaction(() => {
+    if (
+      db()
+        .prepare(
+          "SELECT 1 FROM community_room_reports WHERE reporter=? AND message=?",
+        )
+        .get(user.id, Number(row.id))
     )
-    .run(
-      r.id,
-      Number(row.id),
-      user.id,
-      String(row.user),
-      String(row.text),
-      value,
-      Date.now(),
+      return false;
+    if (
+      Number(
+        db()
+          .prepare(
+            "SELECT count(*) AS count FROM community_room_reports WHERE status='pending'",
+          )
+          .get()?.count,
+      ) >= 3000
+    )
+      throw new Error("Room report queue is full. Try again later.");
+    return (
+      db()
+        .prepare(
+          "INSERT OR IGNORE INTO community_room_reports(room,message,reporter,target,text,reason,created) VALUES(?,?,?,?,?,?,?)",
+        )
+        .run(
+          r.id,
+          Number(row.id),
+          user.id,
+          String(row.user),
+          String(row.text),
+          value,
+          Date.now(),
+        ).changes > 0
     );
+  });
   broadcast("room-updated", r.id);
+  return created;
 }
 
 export function pinnedRoomMessage(user: Actor, id: unknown) {

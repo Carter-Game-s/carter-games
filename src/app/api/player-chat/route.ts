@@ -682,8 +682,8 @@ export async function POST(request: Request) {
     else if (data.op === "room-report") {
       if (!allowRequest("player-chat-report:" + user.id, 4))
         return json({ error: "Too many reports." }, 429);
-      reportRoomMessage(user, data.room, data.id, data.reason);
-      return json({ ok: true });
+      const created = reportRoomMessage(user, data.room, data.id, data.reason);
+      return json({ ok: true, duplicate: !created });
     } else if (data.op === "room-send")
       postRoomMessage(user, data.room, data.text, data.nonce);
     else if (data.op === "name") {
@@ -693,7 +693,8 @@ export async function POST(request: Request) {
     } else if (data.op === "report") {
       if (!allowRequest("player-chat-report:" + user.id, 4))
         return json({ error: "Too many reports." }, 429);
-      report(user, Number(data.id), data.reason);
+      const created = report(user, Number(data.id), data.reason);
+      return json({ ok: true, duplicate: !created });
     } else if (data.op === "online") return json({ online: connected() });
     else return json({ error: "Unknown chat action." }, 400);
     return json({ ok: true });

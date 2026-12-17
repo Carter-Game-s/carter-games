@@ -882,7 +882,7 @@ export function GlobalChat({
     if (!selected || !reason.trim())
       return setError("Choose a message and enter a reason.");
     try {
-      await act(activeRoom ? "room-report" : "report", {
+      const result = await act(activeRoom ? "room-report" : "report", {
         id: selected,
         reason,
         ...(activeRoom ? { room: activeRoom } : {}),
@@ -890,7 +890,11 @@ export function GlobalChat({
       setReporting(false);
       setReason("");
       setError("");
-      setNote("Report sent to moderators.");
+      setNote(
+        result.duplicate
+          ? "You already reported this message. Moderators have the existing report."
+          : "Report sent to moderators.",
+      );
     } catch (error) {
       setError((error as Error).message);
     }
