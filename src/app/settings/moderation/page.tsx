@@ -1,4 +1,4 @@
-successfully downloaded text file (SHA: abd74bb533c85314911f3ff032060015a6936dcd)"use client";
+"use client";
 import dynamic from "next/dynamic";
 const PurgeWorkspace = dynamic(
   () => import("@/components/player/purge-workspace"),

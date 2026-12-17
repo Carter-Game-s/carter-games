@@ -1,4 +1,4 @@
-successfully downloaded text file (SHA: 82d195519da3b045629f1f2858d0f46ed139df5a)import { purgeChat } from "@/lib/player-chat/purge";
+import { purgeChat } from "@/lib/player-chat/purge";
 import {
   ownWarningHistory,
   administrativeWarningHistory,
