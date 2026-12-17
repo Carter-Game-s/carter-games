@@ -271,3 +271,37 @@ it("creates an invitation with the selected bounded expiry and use limit", async
     (screen.getByLabelText(/Invitation link/) as HTMLInputElement).value,
   ).toContain("roomInvite=");
 });
+
+it("marks exhausted room invitations as used up and removes the revoke action", () => {
+  const inviteInfo = {
+    ...info,
+    permissions: ["manage-invites"],
+    invites: [
+      {
+        id: "exhausted-invite",
+        creator: "owner-id",
+        created: Date.now() - 60_000,
+        expires: Date.now() + 60_000,
+        max_uses: 5,
+        uses: 5,
+        revoked: null,
+      },
+    ],
+  } as RoomInfo;
+  render(
+    <RoomTools
+      room={room}
+      userId="moderator-id"
+      version={0}
+      request={vi.fn(async () => ({ info: inviteInfo }))}
+      changed={vi.fn()}
+      left={vi.fn()}
+      inspection={inviteInfo}
+    />,
+  );
+  fireEvent.click(screen.getByText("Room information & controls"));
+  expect(screen.getByText(/Used up/)).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Revoke invitation" }),
+  ).toBeNull();
+});

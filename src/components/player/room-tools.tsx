@@ -633,24 +633,29 @@ export function RoomTools({
                     <p key={i.id}>
                       {i.revoked
                         ? "Revoked"
-                        : i.expires < info.asOf
-                          ? "Expired"
-                          : "Active"}{" "}
+                        : i.uses >= i.max_uses
+                          ? "Used up"
+                          : i.expires < info.asOf
+                            ? "Expired"
+                            : "Active"}{" "}
                       · {i.uses}/{i.max_uses} uses ·{" "}
                       {new Date(i.expires).toLocaleString("en-US")}{" "}
-                      {!i.revoked && (
-                        <button
-                          type="button"
-                          disabled={busy || reason.trim().length < 3}
-                          onClick={() =>
-                            window.confirm(
-                              "Revoke this invitation link? Existing room memberships will remain unchanged.",
-                            ) && void manage("revoke-invite", { invite: i.id })
-                          }
-                        >
-                          Revoke invitation
-                        </button>
-                      )}
+                      {!i.revoked &&
+                        i.expires >= info.asOf &&
+                        i.uses < i.max_uses && (
+                          <button
+                            type="button"
+                            disabled={busy || reason.trim().length < 3}
+                            onClick={() =>
+                              window.confirm(
+                                "Revoke this invitation link? Existing room memberships will remain unchanged.",
+                              ) &&
+                              void manage("revoke-invite", { invite: i.id })
+                            }
+                          >
+                            Revoke invitation
+                          </button>
+                        )}
                     </p>
                   ))}
               </section>
