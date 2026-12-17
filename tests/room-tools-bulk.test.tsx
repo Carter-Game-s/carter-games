@@ -142,3 +142,43 @@ it("applies configured room pause and slow mode durations", async () => {
   expect(calls[1].action).toBe("slow");
   expect(calls[1].settings).toMatchObject({ minutes: 60, seconds: 30 });
 });
+
+it("offers confirmed member-list moderation actions only for eligible targets", async () => {
+  const calls: Record<string, unknown>[] = [];
+  vi.stubGlobal(
+    "confirm",
+    vi.fn(() => true),
+  );
+  const request = vi.fn(
+    async (_op: string, fields?: Record<string, unknown>) => {
+      calls.push(fields ?? {});
+      return { info };
+    },
+  );
+  render(
+    <RoomTools
+      room={room}
+      userId="moderator-id"
+      version={0}
+      request={request}
+      changed={vi.fn()}
+      left={vi.fn()}
+      inspection={info}
+    />,
+  );
+  fireEvent.click(screen.getByText("Room information & controls"));
+  fireEvent.change(screen.getByLabelText("Room action reason"), {
+    target: { value: "Coordinated room flooding" },
+  });
+  expect(screen.queryByRole("button", { name: "Kick Owner" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Kick Mod" })).toBeNull();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Mute Player A for 15 minutes" }),
+  );
+  await waitFor(() => expect(calls).toHaveLength(1));
+  expect(calls[0]).toMatchObject({
+    action: "mute",
+    settings: { target: "player-a", minutes: 15 },
+  });
+  expect(window.confirm).toHaveBeenCalledOnce();
+});

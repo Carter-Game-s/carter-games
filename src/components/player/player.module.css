@@ -517,3 +517,6 @@
 
 .historySlot { flex: 0 1 auto; min-height: 0; max-height: 45%; overflow: auto; }
 .historySlot > button { min-height: 44px; padding: .5rem .75rem; }
+
+.roomMemberActions { display: flex; flex-wrap: wrap; gap: .25rem; }
+.roomMemberActions button { min-height: 44px; padding: .35rem .55rem; font-size: .75rem; }

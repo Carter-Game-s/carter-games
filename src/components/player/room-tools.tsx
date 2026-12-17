@@ -134,6 +134,21 @@ export function RoomTools({
       setError((e as Error).message);
     }
   }
+  function quickModerate(
+    action: "mute" | "kick" | "ban",
+    id: string,
+    name: string,
+  ) {
+    if (busy || reason.trim().length < 3) return;
+    const duration =
+      action === "kick" ? "5-minute rejoin restriction" : "15 minutes";
+    if (!window.confirm(`${action} ${name} in this room for ${duration}?`))
+      return;
+    void manage(action, {
+      target: id,
+      ...(action === "mute" || action === "ban" ? { minutes: 15 } : {}),
+    });
+  }
   async function bulkModerate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || !info || !reason.trim() || bulkTargets.length === 0) return;
@@ -265,6 +280,42 @@ export function RoomTools({
                     {m.online ? "●" : "○"} {m.name}
                   </span>
                   <small>{m.role}</small>
+                  {m.id !== room.owner &&
+                    m.id !== userId &&
+                    (can("mute") || can("kick") || can("ban")) && (
+                      <div className={styles.roomMemberActions}>
+                        {can("mute") && (
+                          <button
+                            type="button"
+                            aria-label={`Mute ${m.name} for 15 minutes`}
+                            disabled={busy || reason.trim().length < 3}
+                            onClick={() => quickModerate("mute", m.id, m.name)}
+                          >
+                            Mute 15m
+                          </button>
+                        )}
+                        {can("kick") && (
+                          <button
+                            type="button"
+                            aria-label={`Kick ${m.name}`}
+                            disabled={busy || reason.trim().length < 3}
+                            onClick={() => quickModerate("kick", m.id, m.name)}
+                          >
+                            Kick
+                          </button>
+                        )}
+                        {can("ban") && (
+                          <button
+                            type="button"
+                            aria-label={`Ban ${m.name} for 15 minutes`}
+                            disabled={busy || reason.trim().length < 3}
+                            onClick={() => quickModerate("ban", m.id, m.name)}
+                          >
+                            Ban 15m
+                          </button>
+                        )}
+                      </div>
+                    )}
                 </li>
               ))}
             </ul>
