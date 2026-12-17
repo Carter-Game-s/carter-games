@@ -68,6 +68,20 @@ export function RoomTools({
   }, [open, room.id, version, inspection]);
   const can = (value: string) =>
     info?.permissions.includes(value as (typeof roomPermissions)[number]);
+  const needsReason = [
+    "settings",
+    "mute",
+    "ban",
+    "kick",
+    "moderators",
+    "invite",
+    "manage-invites",
+    "pause",
+    "slow",
+    "reports",
+    "delete-messages",
+    "pin",
+  ].some(can);
   const operations = [
     ...(can("mute") ? ["mute"] : []),
     ...(can("ban") ? ["ban"] : []),
@@ -406,10 +420,7 @@ export function RoomTools({
                 </button>
               </form>
             )}
-            {(can("settings") ||
-              can("mute") ||
-              can("pause") ||
-              can("invite")) && (
+            {needsReason && (
               <label>
                 Reason for moderation or settings changes
                 <input
@@ -592,7 +603,9 @@ export function RoomTools({
                           type="button"
                           disabled={busy || reason.trim().length < 3}
                           onClick={() =>
-                            void manage("revoke-invite", { invite: i.id })
+                            window.confirm(
+                              "Revoke this invitation link? Existing room memberships will remain unchanged.",
+                            ) && void manage("revoke-invite", { invite: i.id })
                           }
                         >
                           Revoke invitation

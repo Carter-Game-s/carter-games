@@ -182,3 +182,49 @@ it("offers confirmed member-list moderation actions only for eligible targets", 
   });
   expect(window.confirm).toHaveBeenCalledOnce();
 });
+
+it("shows the required reason field for invite-only permission grants", async () => {
+  const invitationInfo = {
+    ...info,
+    permissions: ["manage-invites"],
+    invites: [
+      {
+        id: "invite-id",
+        creator: "moderator-id",
+        created: Date.now(),
+        expires: Date.now() + 60_000,
+        max_uses: 10,
+        uses: 0,
+        revoked: null,
+      },
+    ],
+  } as RoomInfo;
+  const request = vi.fn(async () => ({ info: invitationInfo }));
+  vi.stubGlobal(
+    "confirm",
+    vi.fn(() => true),
+  );
+  render(
+    <RoomTools
+      room={room}
+      userId="moderator-id"
+      version={0}
+      request={request}
+      changed={vi.fn()}
+      left={vi.fn()}
+      inspection={invitationInfo}
+    />,
+  );
+  fireEvent.click(screen.getByText("Room information & controls"));
+  fireEvent.change(screen.getByLabelText("Room action reason"), {
+    target: { value: "Revoking a compromised invitation" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Revoke invitation" }));
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith(
+      "room-manage",
+      expect.objectContaining({ action: "revoke-invite" }),
+    ),
+  );
+  expect(window.confirm).toHaveBeenCalledOnce();
+});
