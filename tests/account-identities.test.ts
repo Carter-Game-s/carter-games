@@ -47,7 +47,7 @@ function account() {
 }
 it("allows administrators to set a public username without changing the saved login name", () => {
   const { user, username } = account();
-  const publicName = unique("AdminSet");
+  const publicName = unique("PublicName");
   moderate("set-name", user.id, publicName);
   expect(getUser(user.id)!.name).toBe(publicName);
   expect(savedLoginName(user.id)).toBe(username);
