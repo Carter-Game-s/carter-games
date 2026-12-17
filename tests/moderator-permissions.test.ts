@@ -168,7 +168,34 @@ it("enforces denials through real requests despite forged frontend permission st
   ).toBe(200);
 });
 it("does not return report, message, note or player records without their capabilities", async () => {
-  const mod = saved();
+  const mod = saved(),
+    target = saved(false);
+  const message = db()
+    .prepare(
+      "INSERT INTO messages(user,nonce,name,text,created) VALUES(?,?,?,?,?)",
+    )
+    .run(
+      target.id,
+      randomUUID(),
+      target.name,
+      "Private moderation evidence",
+      Date.now(),
+    );
+  db()
+    .prepare(
+      "INSERT INTO reports(reporter,user,message,text,reason,created) VALUES(?,?,?,?,?,?)",
+    )
+    .run(
+      mod.id,
+      target.id,
+      Number(message.lastInsertRowid),
+      "Private moderation evidence",
+      "spam",
+      Date.now(),
+    );
+  db()
+    .prepare("INSERT INTO player_notes(user,text,created) VALUES(?,?,?)")
+    .run(target.id, "Private moderator note", Date.now());
   for (const permission of [
     "reports.manage",
     "reports.priority",

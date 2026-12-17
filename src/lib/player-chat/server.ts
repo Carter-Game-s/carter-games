@@ -885,10 +885,28 @@ function applySitePolicy(
   return siteFeatures[target as SiteFeature];
 }
 
-export function review(includePrivate = true) {
+export function review(
+  includePrivate = true,
+  visibility: {
+    reports?: boolean;
+    messages?: boolean;
+    notes?: boolean;
+    users?: boolean;
+    restrictions?: boolean;
+  } = {},
+) {
   ensurePlayerRooms();
   const asOf = Date.now();
-  const reportPage = readMainReportPage(null);
+  const canRead = {
+    reports: visibility.reports ?? true,
+    messages: visibility.messages ?? true,
+    notes: visibility.notes ?? true,
+    users: visibility.users ?? true,
+    restrictions: visibility.restrictions ?? true,
+  };
+  const reportPage = canRead.reports
+    ? readMainReportPage(null)
+    : { reports: [], next: null };
   return {
     asOf,
     community: communityOverview(includePrivate),
@@ -900,38 +918,57 @@ export function review(includePrivate = true) {
     online: connected(),
     site: siteStatus(),
     room: roomControls(),
-    totals: db()
-      .prepare(
-        `SELECT
-        (SELECT count(*) FROM reports WHERE resolved=0) AS openReports,
-        (SELECT count(*) FROM players WHERE mute>? OR ban>?) AS restrictedPlayers`,
-      )
-      .get(asOf, asOf),
-    players: db()
-      .prepare(
-        "SELECT players.id,players.name,players.seen,players.mute,players.ban,player_labels.label,player_accounts.username,coalesce(player_accounts.role,'guest') AS role,player_accounts.moderator_name AS moderatorName FROM players LEFT JOIN player_labels ON player_labels.user=players.id LEFT JOIN player_accounts ON player_accounts.user=players.id ORDER BY players.seen DESC LIMIT 300",
-      )
-      .all(),
-    playerStats: db()
-      .prepare(
-        `SELECT players.id,
+    totals: {
+      openReports: canRead.reports
+        ? (
+            db()
+              .prepare("SELECT count(*) AS count FROM reports WHERE resolved=0")
+              .get() as { count: number }
+          ).count
+        : 0,
+      restrictedPlayers: canRead.restrictions
+        ? (
+            db()
+              .prepare(
+                "SELECT count(*) AS count FROM players WHERE mute>? OR ban>?",
+              )
+              .get(asOf, asOf) as { count: number }
+          ).count
+        : 0,
+    },
+    players: canRead.users
+      ? db()
+          .prepare(
+            "SELECT players.id,players.name,players.seen,players.mute,players.ban,player_labels.label,player_accounts.username,coalesce(player_accounts.role,'guest') AS role,player_accounts.moderator_name AS moderatorName FROM players LEFT JOIN player_labels ON player_labels.user=players.id LEFT JOIN player_accounts ON player_accounts.user=players.id ORDER BY players.seen DESC LIMIT 300",
+          )
+          .all()
+      : [],
+    playerStats: canRead.users
+      ? db()
+          .prepare(
+            `SELECT players.id,
           (SELECT count(*) FROM messages WHERE messages.user=players.id) AS messages,
           (SELECT count(*) FROM messages WHERE messages.user=players.id AND messages.created>?) AS recentMessages,
-          (SELECT count(*) FROM reports WHERE reports.user=players.id) AS reports,
+          ${canRead.reports ? "(SELECT count(*) FROM reports WHERE reports.user=players.id)" : "0"} AS reports,
           (SELECT count(*) FROM player_chat_room_messages WHERE player_chat_room_messages.user=players.id) AS roomMessages
          FROM players ORDER BY players.seen DESC LIMIT 300`,
-      )
-      .all(asOf - day * 7),
-    notes: db()
-      .prepare(
-        "SELECT id,user,text,created FROM player_notes ORDER BY id DESC LIMIT 100",
-      )
-      .all(),
-    messages: db()
-      .prepare(
-        "SELECT id,user,name,text,created,announcement, EXISTS(SELECT 1 FROM hidden_messages WHERE id=messages.id) AS hidden FROM messages ORDER BY id DESC LIMIT 70",
-      )
-      .all(),
+          )
+          .all(asOf - day * 7)
+      : [],
+    notes: canRead.notes
+      ? db()
+          .prepare(
+            "SELECT id,user,text,created FROM player_notes ORDER BY id DESC LIMIT 100",
+          )
+          .all()
+      : [],
+    messages: canRead.messages
+      ? db()
+          .prepare(
+            "SELECT id,user,name,text,created,announcement, EXISTS(SELECT 1 FROM hidden_messages WHERE id=messages.id) AS hidden FROM messages ORDER BY id DESC LIMIT 70",
+          )
+          .all()
+      : [],
     reports: reportPage.reports,
     reportsNext: reportPage.next,
     audit: db()
@@ -939,11 +976,13 @@ export function review(includePrivate = true) {
         "SELECT action,target,created FROM moderation ORDER BY id DESC LIMIT 60",
       )
       .all(),
-    restricted: db()
-      .prepare(
-        "SELECT id,name,mute,ban FROM players WHERE mute>? OR ban>? LIMIT 100",
-      )
-      .all(asOf, asOf),
+    restricted: canRead.restrictions
+      ? db()
+          .prepare(
+            "SELECT id,name,mute,ban FROM players WHERE mute>? OR ban>? LIMIT 100",
+          )
+          .all(asOf, asOf)
+      : [],
   };
 }
 

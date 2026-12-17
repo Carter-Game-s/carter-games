@@ -567,22 +567,36 @@ export async function POST(request: Request) {
           id: actor,
           kind: fullAdmin ? "administrator" : "moderator",
         });
-      const overview = review(fullAdmin);
-      if (communityModerator) {
-        const canReviewReports =
-          permissions.includes("reports.manage") ||
-          permissions.includes("reports.priority");
-        const canReviewMessages = permissions.includes("messages.hide");
-        const userReviewCapabilities = [
-          "users.warn",
-          "users.note",
-          "users.mute",
-          "users.unmute",
-          "users.label",
-        ] as const;
-        const canReviewUsers = userReviewCapabilities.some((permission) =>
+      const canReviewReports =
+        fullAdmin ||
+        permissions.includes("reports.manage") ||
+        permissions.includes("reports.priority");
+      const canReviewMessages =
+        fullAdmin || permissions.includes("messages.hide");
+      const userReviewCapabilities = [
+        "users.warn",
+        "users.note",
+        "users.mute",
+        "users.unmute",
+        "users.label",
+      ] as const;
+      const canReviewUsers =
+        fullAdmin ||
+        userReviewCapabilities.some((permission) =>
           permissions.includes(permission),
         );
+      const canReviewRestrictions =
+        fullAdmin ||
+        permissions.includes("users.mute") ||
+        permissions.includes("users.unmute");
+      const overview = review(fullAdmin, {
+        reports: canReviewReports,
+        messages: canReviewMessages,
+        notes: fullAdmin || permissions.includes("users.note"),
+        users: canReviewUsers,
+        restrictions: canReviewRestrictions,
+      });
+      if (communityModerator) {
         if (!canReviewReports) {
           overview.reports = [];
           overview.reportsNext = null;
