@@ -1,6 +1,7 @@
 import { db, isAdmin } from "./server";
 import { authenticatedPlayer } from "./auth";
 import { assertRoomAccess } from "./rooms";
+import { nameHistoryRetention } from "./name-history";
 function administrator(request: Request) {
   if (!isAdmin(request))
     throw new Error("Full administrator authorization required.");
@@ -119,7 +120,9 @@ export function administrativePlayerSearch(request: Request, value: unknown) {
          AND (p.id=? OR p.id LIKE ? ESCAPE '\\'
            OR p.name LIKE ? ESCAPE '\\' COLLATE NOCASE
            OR a.username LIKE ? ESCAPE '\\' COLLATE NOCASE
-           OR l.label LIKE ? ESCAPE '\\' COLLATE NOCASE)
+           OR l.label LIKE ? ESCAPE '\\' COLLATE NOCASE
+           OR p.id IN (SELECT nh.user FROM community_name_history nh
+             WHERE nh.name LIKE ? ESCAPE '\\' COLLATE NOCASE AND nh.changed>?))
        ORDER BY p.seen DESC,p.id DESC LIMIT 31`,
     )
     .all(
@@ -133,6 +136,8 @@ export function administrativePlayerSearch(request: Request, value: unknown) {
       prefix,
       prefix,
       prefix,
+      prefix,
+      Date.now() - nameHistoryRetention,
     ) as Array<Record<string, unknown>>;
   const more = rows.length > 30;
   if (more) rows.pop();

@@ -193,12 +193,18 @@ it("searches the full player directory by display name, saved username, ID, and 
   db()
     .prepare("INSERT INTO player_labels(user,label,updated) VALUES(?,?,?)")
     .run(playerId, "Case-Note-" + marker, Date.now());
+  db()
+    .prepare(
+      "INSERT INTO community_name_history(user,name,changed) VALUES(?,?,?)",
+    )
+    .run(playerId, "Former-Display-" + marker, Date.now() - 10 * 86_400_000);
 
   for (const query of [
     "DISPLAY-" + marker,
     "saved-login-" + marker,
     "lookup-user-" + marker.slice(0, 8),
     "case-note-" + marker,
+    "former-display-" + marker,
   ]) {
     const result = administrativePlayerSearch(req(), { query });
     expect(result.players).toHaveLength(1);
@@ -212,6 +218,21 @@ it("searches the full player directory by display name, saved username, ID, and 
     expect(result.players[0]).not.toHaveProperty("salt");
     expect(result.players[0]).not.toHaveProperty("password_hash");
   }
+
+  const expiredId = "expired-name-user-" + marker;
+  db()
+    .prepare("INSERT INTO players(id,name,seen,mute,ban) VALUES(?,?,?,?,?)")
+    .run(expiredId, "Current-Expired-" + marker, Date.now(), 0, 0);
+  db()
+    .prepare(
+      "INSERT INTO community_name_history(user,name,changed) VALUES(?,?,?)",
+    )
+    .run(expiredId, "Expired-Display-" + marker, Date.now() - 91 * 86_400_000);
+  expect(
+    administrativePlayerSearch(req(), {
+      query: "Expired-Display-" + marker,
+    }).players,
+  ).toHaveLength(0);
 
   for (let index = 0; index < 32; index++)
     db()

@@ -766,8 +766,8 @@ export default function ModerationPage() {
                         {directoryPlayers.length} account
                         {directoryPlayers.length === 1 ? "" : "s"} loaded
                         {directoryNext ? " · more results available" : ""}.
-                        Search matches current names, saved usernames, labels
-                        and stable IDs.
+                        Search matches current or retained previous names, saved
+                        usernames, labels and stable IDs.
                       </p>
                     )}
                   </Card>
