@@ -4,7 +4,10 @@ import {
   recordWarningClear,
   type WarningActor,
 } from "./warning-history";
-import { moderatorPermissionSchema } from "./moderator-permissions";
+import {
+  moderatorPermissionSchema,
+  moderatorPermissions,
+} from "./moderator-permissions";
 import {
   nameHistorySchema,
   rememberName,
@@ -885,6 +888,7 @@ function applySitePolicy(
 export function review(includePrivate = true) {
   ensurePlayerRooms();
   const asOf = Date.now();
+  const reportPage = readMainReportPage(null);
   return {
     asOf,
     community: communityOverview(includePrivate),
@@ -928,11 +932,8 @@ export function review(includePrivate = true) {
         "SELECT id,user,name,text,created,announcement, EXISTS(SELECT 1 FROM hidden_messages WHERE id=messages.id) AS hidden FROM messages ORDER BY id DESC LIMIT 70",
       )
       .all(),
-    reports: db()
-      .prepare(
-        "SELECT reports.id,user,message,text,reason,created,resolved, coalesce(report_priority.level,0) AS priority FROM reports LEFT JOIN report_priority USING(id) ORDER BY resolved,priority DESC,id DESC LIMIT 65",
-      )
-      .all(),
+    reports: reportPage.reports,
+    reportsNext: reportPage.next,
     audit: db()
       .prepare(
         "SELECT action,target,created FROM moderation ORDER BY id DESC LIMIT 60",
@@ -944,6 +945,100 @@ export function review(includePrivate = true) {
       )
       .all(asOf, asOf),
   };
+}
+
+type MainReportCursor = { resolved: number; priority: number; id: number };
+function readMainReportPage(before: MainReportCursor | null) {
+  const after = before
+    ? `WHERE (reports.resolved>? OR (reports.resolved=? AND coalesce(report_priority.level,0)<?)
+       OR (reports.resolved=? AND coalesce(report_priority.level,0)=? AND reports.id<?))`
+    : "";
+  const cursor = before
+    ? [
+        before.resolved,
+        before.resolved,
+        before.priority,
+        before.resolved,
+        before.priority,
+        before.id,
+      ]
+    : [];
+  const rows = db()
+    .prepare(
+      `SELECT reports.id,user,message,text,reason,created,resolved, coalesce(report_priority.level,0) AS priority
+       FROM reports LEFT JOIN report_priority USING(id) ${after}
+       ORDER BY resolved,priority DESC,id DESC LIMIT 66`,
+    )
+    .all(...cursor) as Array<{
+    id: number;
+    resolved: number;
+    priority: number;
+  }>;
+  const more = rows.length > 65;
+  if (more) rows.pop();
+  const last = rows.at(-1);
+  return {
+    reports: rows,
+    next:
+      more && last
+        ? {
+            resolved: last.resolved,
+            priority: last.priority,
+            id: last.id,
+          }
+        : null,
+  };
+}
+
+export function administrativeReportPage(request: Request, value: unknown) {
+  const admin = isAdmin(request),
+    user = authenticatedPlayer(request);
+  if (!admin) {
+    if (!user || user.ban > Date.now() || !isCommunityModerator(user.id))
+      throw new Error("Report review permission required.");
+    assertCommunityAction(user, "access");
+    if (
+      !moderatorPermissions(user.id).some(
+        (permission) =>
+          permission === "reports.manage" || permission === "reports.priority",
+      )
+    )
+      throw new Error("Report review permission required.");
+  }
+  let before: MainReportCursor | null = null;
+  if (value !== undefined && value !== null) {
+    if (!value || typeof value !== "object" || Array.isArray(value))
+      throw new Error("Invalid report cursor.");
+    const cursor = value as Record<string, unknown>;
+    if (
+      !Number.isSafeInteger(cursor.resolved) ||
+      Number(cursor.resolved) < 0 ||
+      Number(cursor.resolved) > 2 ||
+      !Number.isSafeInteger(cursor.priority) ||
+      ![0, 1].includes(Number(cursor.priority)) ||
+      !Number.isSafeInteger(cursor.id) ||
+      Number(cursor.id) < 1
+    )
+      throw new Error("Invalid report cursor.");
+    before = {
+      resolved: Number(cursor.resolved),
+      priority: Number(cursor.priority),
+      id: Number(cursor.id),
+    };
+  }
+  const page = readMainReportPage(before),
+    actor = user?.id ?? "key-administrator";
+  db()
+    .prepare(
+      "INSERT INTO community_audit(actor,action,target,reason,created,result) VALUES(?,?,'main-chat','Authorized report review',?,?)",
+    )
+    .run(
+      actor,
+      "admin-reports-view",
+      Date.now(),
+      JSON.stringify({ count: page.reports.length, more: page.next !== null }),
+    );
+  return page;
 }
 
 export function moderate(

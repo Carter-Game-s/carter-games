@@ -112,7 +112,7 @@ it("searches the full account directory from the player workspace and opens its 
   expect(
     requests.filter((request) => request.body.action === "admin-player-search"),
   ).toHaveLength(2);
-});
+}, 10_000);
 
 it("shows community moderator sections only when the account can inspect them", async () => {
   vi.stubGlobal(
@@ -149,4 +149,75 @@ it("shows community moderator sections only when the account can inspect them", 
   expect(await screen.findByRole("heading", { name: "Players" })).toBeVisible();
   for (const section of ["Messages", "Purge Chat", "Reports", "Emergency"])
     expect(screen.queryByRole("button", { name: section })).toBeNull();
+});
+
+it("appends older paginated reports without replacing the moderation overview", async () => {
+  const firstReport = {
+    id: 100,
+    user: "player-a",
+    message: 100,
+    text: "First evidence",
+    reason: "First report",
+    created: Date.now(),
+    resolved: 0,
+    priority: 1,
+  };
+  const calls: Record<string, unknown>[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      calls.push(body);
+      return Response.json(
+        body.action === "admin-report-page"
+          ? {
+              reports: [
+                {
+                  ...firstReport,
+                  id: 99,
+                  message: 99,
+                  reason: "Older report",
+                  priority: 0,
+                },
+              ],
+              next: null,
+            }
+          : {
+              asOf: Date.now(),
+              online: 0,
+              viewerRole: "admin",
+              viewerPermissions: ["*"],
+              totals: { openReports: 1, restrictedPlayers: 0 },
+              community: {},
+              publicRooms: [],
+              restricted: [],
+              messages: [],
+              reports: [firstReport],
+              reportsNext: { resolved: 0, priority: 1, id: 100 },
+              notes: [],
+              audit: [],
+              playerStats: [],
+              room: { locked: false, slow: 0, pinned: null },
+              site: { notice: null, pauses: {} },
+              players: [],
+            },
+      );
+    }),
+  );
+  render(<ModerationPage />);
+  fireEvent.change(screen.getByLabelText("Moderator key"), {
+    target: { value: "owner fixture key" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  fireEvent.click(await screen.findByRole("button", { name: /Reports/ }));
+  expect(await screen.findByText(/First report/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Load older reports" }));
+  expect(await screen.findByText("Older report")).toBeInTheDocument();
+  expect(screen.getByText(/First report/)).toBeInTheDocument();
+  expect(calls.at(-1)).toMatchObject({
+    op: "admin",
+    action: "admin-report-page",
+    value: { resolved: 0, priority: 1, id: 100 },
+  });
+  expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
 });

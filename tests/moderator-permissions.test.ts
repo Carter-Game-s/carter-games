@@ -196,6 +196,9 @@ it("does not return report, message, note or player records without their capabi
   expect(body.playerStats).toEqual([]);
   expect(body.restricted).toEqual([]);
   expect(body.totals.openReports).toBe(0);
+  expect(
+    (await call(issueSession(mod.id), "admin-report-page", null)).status,
+  ).toBe(403);
 });
 it("blocks every administrative request after dashboard denial and all privileges after demotion", async () => {
   const mod = saved(),

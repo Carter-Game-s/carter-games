@@ -121,6 +121,7 @@ type Overview = {
     resolved: number;
     priority: number;
   }[];
+  reportsNext?: { resolved: number; priority: number; id: number } | null;
   audit: { action: string; target: string; created: number }[];
   notes: { id: number; user: string; text: string; created: number }[];
   restricted: Player[];
@@ -266,8 +267,23 @@ export default function ModerationPage() {
                 : "Activity",
         );
       }
-      setOverview(result);
-      if (action && selected && directoryPlayers !== null)
+      if (action === "admin-report-page")
+        setOverview((current) =>
+          current
+            ? {
+                ...current,
+                reports: [...current.reports, ...(result.reports ?? [])],
+                reportsNext: result.next ?? null,
+              }
+            : current,
+        );
+      else setOverview(result);
+      if (
+        action &&
+        action !== "admin-report-page" &&
+        selected &&
+        directoryPlayers !== null
+      )
         void searchAccounts();
       setStatus(
         feedback ?? (action ? "Action saved." : "Moderation view updated."),
@@ -776,6 +792,22 @@ export default function ModerationPage() {
                   ))}
                 {!overview.reports.length && (
                   <p className={styles.meta}>No reports yet.</p>
+                )}
+                {overview.reportsNext && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      void request(
+                        "admin-report-page",
+                        undefined,
+                        overview.reportsNext!,
+                        "Older reports loaded.",
+                      )
+                    }
+                  >
+                    Load older reports
+                  </button>
                 )}
               </>
             )}

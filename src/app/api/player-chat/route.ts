@@ -62,6 +62,7 @@ import {
   post,
   rename,
   report,
+  administrativeReportPage,
   review,
   session,
   subscribe,
@@ -258,7 +259,16 @@ export async function POST(request: Request) {
           { error: "Your moderator dashboard permission is restricted." },
           403,
         );
-      if (communityModerator && action) {
+      if (communityModerator && action === "admin-report-page") {
+        if (
+          !permissions.includes("reports.manage") &&
+          !permissions.includes("reports.priority")
+        )
+          return json(
+            { error: "Your moderator permissions do not allow this action." },
+            403,
+          );
+      } else if (communityModerator && action) {
         const required = permissionForModeratorAction(action);
         if (!required || !permissions.includes(required))
           return json(
@@ -384,6 +394,11 @@ export async function POST(request: Request) {
         return json(
           purgeChat(data.value, actor, fullAdmin, action === "purge-apply"),
         );
+      }
+      if (action === "admin-report-page") {
+        if (!allowRequest("admin-report-page:" + actor, 60))
+          return json({ error: "Slow down." }, 429);
+        return json(administrativeReportPage(request, data.value));
       }
       if (action === "warning-history") {
         if (!allowRequest("admin-warning-history:" + actor, 30))
@@ -570,6 +585,7 @@ export async function POST(request: Request) {
         );
         if (!canReviewReports) {
           overview.reports = [];
+          overview.reportsNext = null;
           if (overview.totals) overview.totals.openReports = 0;
           overview.playerStats = overview.playerStats?.map((row) => ({
             ...row,
