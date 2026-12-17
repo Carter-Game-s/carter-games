@@ -146,6 +146,7 @@ it("shows community moderator sections only when the account can inspect them", 
     name: "Moderation sections",
   });
   expect(nav).toContainElement(screen.getByRole("button", { name: "Players" }));
+  expect(await screen.findByRole("heading", { name: "Players" })).toBeVisible();
   for (const section of ["Messages", "Purge Chat", "Reports", "Emergency"])
     expect(screen.queryByRole("button", { name: section })).toBeNull();
 });

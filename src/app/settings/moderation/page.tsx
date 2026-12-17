@@ -242,6 +242,30 @@ export default function ModerationPage() {
         if (response.status === 403) signOut();
         throw new Error(result.error || "Moderation request failed.");
       }
+      if (
+        !overview &&
+        result.viewerRole === "community_moderator" &&
+        !(result.viewerPermissions ?? []).includes("messages.hide")
+      ) {
+        const permissions = new Set<string>(result.viewerPermissions ?? []);
+        const userAccess = [
+          "users.warn",
+          "users.note",
+          "users.mute",
+          "users.unmute",
+          "users.label",
+        ].some((permission) => permissions.has(permission));
+        setTab(
+          permissions.has("reports.manage") ||
+            permissions.has("reports.priority")
+            ? "Reports"
+            : userAccess
+              ? "Players"
+              : permissions.has("messages.clear-public")
+                ? "Purge Chat"
+                : "Activity",
+        );
+      }
       setOverview(result);
       if (action && selected && directoryPlayers !== null)
         void searchAccounts();
