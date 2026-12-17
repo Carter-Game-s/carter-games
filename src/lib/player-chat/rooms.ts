@@ -330,7 +330,9 @@ export function roomInfo(user: Actor, id: unknown): RoomInfo {
                 ? "mute"
                 : row.kind === "ban"
                   ? "ban"
-                  : "pause";
+                  : row.kind === "pause" || row.kind === "slow"
+                    ? "pause"
+                    : null;
             return {
               id: String(row.id),
               kind: String(row.kind),
@@ -342,6 +344,7 @@ export function roomInfo(user: Actor, id: unknown): RoomInfo {
                 row.targetName === null ? null : String(row.targetName),
               revocable:
                 JSON.stringify([r.id]) === row.rooms &&
+                permission !== null &&
                 permissions.includes(permission) &&
                 Boolean(
                   user.platformAdmin ||

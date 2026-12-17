@@ -13,6 +13,7 @@ import {
   pinnedRoomMessage,
 } from "@/lib/player-chat/rooms";
 import { reconcileRoomMessages } from "@/lib/player-chat/message-reconciliation";
+import { issueRestriction } from "@/lib/player-chat/policy";
 import type { PlayerMessage } from "@/lib/player-chat/rules";
 beforeAll(() => {
   vi.stubEnv("PLAYER_CHAT_DB", ":memory:");
@@ -184,6 +185,26 @@ it("lets a room moderator revoke their own mute without pause permission", () =>
       .prepare("SELECT revoked FROM community_restrictions WHERE id=?")
       .get(mute.id)?.revoked,
   ).toBeTypeOf("number");
+});
+it("does not offer room revocation for restriction kinds unsupported by room controls", () => {
+  const { owner, room } = fixture();
+  issueRestriction(owner.id, {
+    kind: "guest",
+    scope: "rooms",
+    rooms: [room.id],
+    reason,
+    minutes: 15,
+  });
+  const guestRestriction = roomInfo(owner, room.id).restrictions.find(
+    (restriction) => restriction.kind === "guest",
+  );
+  expect(guestRestriction?.revocable).toBe(false);
+  expect(() =>
+    manageRoom(owner, room.id, "revoke", {
+      restriction: guestRestriction?.id,
+      reason,
+    }),
+  ).toThrow("cannot be revoked from room controls");
 });
 it("bounds reconciliation input and does not expose IDs from other rooms", () => {
   const a = fixture(),
