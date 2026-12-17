@@ -183,7 +183,7 @@ export default function ModerationWorkspace({
         <label>
           {mode === "rooms"
             ? "Room name prefix or exact ID"
-            : "Action, actor, target or reason"}
+            : "Find text in action, actor, target or reason"}
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}

@@ -18,11 +18,13 @@ function parameters(value: unknown) {
     throw new Error("Invalid workspace cursor.");
   const query =
     typeof data.query === "string" ? data.query.trim().slice(0, 60) : "";
+  const escaped = query.replace(/[\\%_]/g, "\\$&");
   return {
     data,
     before,
     query,
-    prefix: query.replace(/[\\%_]/g, "\\$&") + "%",
+    prefix: escaped + "%",
+    contains: `%${escaped}%`,
   };
 }
 function audit(actor: string, action: string, count: number) {
@@ -64,15 +66,15 @@ export function administrativeRooms(request: Request, value: unknown) {
 }
 export function administrativeAudit(request: Request, value: unknown) {
   const actor = administrator(request),
-    { before, query, prefix } = parameters(value);
+    { before, query, contains } = parameters(value);
   // New policy, room, relationship and administrative actions all share this audit table.
   const rows = db()
     .prepare(
       `SELECT id,actor,action,target,reason,created,result FROM community_audit
- WHERE id<? ${query ? "AND (action LIKE ? ESCAPE '\\' OR target=? OR actor=? OR reason LIKE ? ESCAPE '\\' COLLATE NOCASE)" : ""}
+ WHERE id<? ${query ? "AND (action LIKE ? ESCAPE '\\' COLLATE NOCASE OR target LIKE ? ESCAPE '\\' COLLATE NOCASE OR actor LIKE ? ESCAPE '\\' COLLATE NOCASE OR reason LIKE ? ESCAPE '\\' COLLATE NOCASE)" : ""}
  ORDER BY id DESC LIMIT 41`,
     )
-    .all(before, ...(query ? [prefix, query, query, prefix] : []));
+    .all(before, ...(query ? [contains, contains, contains, contains] : []));
   const more = rows.length > 40;
   if (more) rows.pop();
   audit(actor, "admin-audit-view", rows.length);

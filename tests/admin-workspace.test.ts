@@ -254,7 +254,7 @@ it("provides bounded read-only audit pages with actor/action/target/reason/state
       "{}",
     );
   const filtered = administrativeAudit(req(), {
-    query: ("searchable note " + marker).toLowerCase(),
+    query: marker.slice(5, 17).toLowerCase(),
   });
   expect(filtered.events).toHaveLength(1);
   expect(filtered.events[0].reason).toBe("Searchable note " + marker);
