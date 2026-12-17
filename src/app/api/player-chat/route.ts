@@ -241,6 +241,7 @@ export async function POST(request: Request) {
         return json({ error: "Moderator authorization required." }, 403);
       }
       const action = typeof data.action === "string" ? data.action : "";
+      const actor = authenticatedPlayer(request)?.id ?? "key-administrator";
       const permissions = communityModerator
         ? moderatorPermissions(moderator!.id)
         : [];
@@ -257,6 +258,47 @@ export async function POST(request: Request) {
             403,
           );
       }
+      if (action === "game-infrastructure-status") {
+        if (!fullAdmin)
+          return json(
+            { error: "Full administrator authorization required." },
+            403,
+          );
+        if (!allowRequest("game-infrastructure-status:" + actor, 30))
+          return json({ error: "Slow down." }, 429);
+        try {
+          // The loader dashboard is a read-only, loopback-only service. Never
+          // accept a URL or port from the browser here (SSRF protection).
+          const response = await fetch("http://127.0.0.1:8082/stats", {
+            cache: "no-store",
+            redirect: "error",
+            signal: AbortSignal.timeout(3000),
+          });
+          if (!response.ok)
+            return json({ error: "Game loader status is unavailable." }, 503);
+          const length = Number(response.headers.get("content-length") ?? 0);
+          if (length > 2_000_000)
+            return json(
+              { error: "Game loader status response is too large." },
+              502,
+            );
+          const stats: unknown = await response.json();
+          if (
+            !stats ||
+            typeof stats !== "object" ||
+            (stats as { service?: unknown }).service !==
+              "Carter Games Preloader" ||
+            !Array.isArray((stats as { games?: unknown }).games)
+          )
+            return json(
+              { error: "Game loader returned an invalid status." },
+              502,
+            );
+          return json({ stats });
+        } catch {
+          return json({ error: "Game loader status is unavailable." }, 503);
+        }
+      }
       if (
         communityModerator &&
         action === "clear-room" &&
@@ -269,7 +311,6 @@ export async function POST(request: Request) {
             403,
           );
       }
-      const actor = authenticatedPlayer(request)?.id ?? "key-administrator";
       if (
         communityModerator &&
         ["mute", "unmute", "warn", "warning-history"].includes(action) &&
