@@ -1,0 +1,15 @@
+[Unit]
+Description=Private Carter Games deployment control socket
+
+[Socket]
+ListenStream=/run/carter-games-deployer/control.sock
+SocketUser=root
+SocketGroup=carter-games
+SocketMode=0660
+DirectoryMode=0750
+RemoveOnStop=yes
+Accept=no
+Service=carter-games-deployer.service
+
+[Install]
+WantedBy=sockets.target

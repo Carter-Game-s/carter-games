@@ -24,6 +24,10 @@ const ModeratorPermissionWorkspace = dynamic(
   () => import("@/components/player/moderator-permission-workspace"),
   { loading: () => <p role="status">Loading moderator permissions…</p> },
 );
+const DeploymentWorkspace = dynamic(
+  () => import("@/components/admin/deployment-workspace"),
+  { loading: () => <p role="status">Loading deployment controls…</p> },
+);
 import {
   moderatorCapabilities,
   permissionForModeratorAction,
@@ -119,6 +123,7 @@ const tabs = [
   ["Audit Logs", Activity],
   ["Cases", ShieldCheck],
   ["Permissions", ShieldCheck],
+  ["Deployments", Activity],
 ] as const;
 type Tab = (typeof tabs)[number][0];
 const time = new Intl.DateTimeFormat("en-US", {
@@ -413,6 +418,7 @@ export default function ModerationPage() {
                     "Audit Logs",
                     "Cases",
                     "Permissions",
+                    "Deployments",
                   ].includes(name),
               )
               .map(([name, Icon]) => (
@@ -440,7 +446,8 @@ export default function ModerationPage() {
                 tab !== "Rooms" &&
                 tab !== "Audit Logs" &&
                 tab !== "Cases" &&
-                tab !== "Permissions" && (
+                tab !== "Permissions" &&
+                tab !== "Deployments" && (
                   <div className={styles.actions}>
                     <input
                       aria-label={`Search ${tab.toLowerCase()}`}
@@ -1170,6 +1177,10 @@ export default function ModerationPage() {
             {tab === "Permissions" &&
               overview.viewerRole !== "community_moderator" && (
                 <ModeratorPermissionWorkspace moderatorKey={key} />
+              )}
+            {tab === "Deployments" &&
+              overview.viewerRole !== "community_moderator" && (
+                <DeploymentWorkspace ownerKey={key} />
               )}
             {tab === "Activity" && (
               <>

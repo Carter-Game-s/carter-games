@@ -14,6 +14,22 @@ const headers = {
   "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
 };
 const inFlight = new Map<string, Promise<Blob>>();
+const deliveryRevision = "3";
+
+function preparePackedGame(slug: string, data: Uint8Array<ArrayBufferLike>) {
+  if (slug !== "pack-2048") return data;
+
+  // The upstream single-file 2048 page references a stylesheet that is not
+  // included in its pinned HTML blob. Remove only that missing optional font
+  // import so the game uses its existing system-font fallback offline.
+  const html = Buffer.from(data).toString("utf8");
+  return Buffer.from(
+    html.replace(
+      /@import\s+url\(["']?fonts\/clear-sans\.css["']?\)\s*;?/gi,
+      "",
+    ),
+  );
+}
 
 export async function GET(
   request: Request,
@@ -24,7 +40,7 @@ export async function GET(
     return new Response("Game not found.", { status: 404, headers });
   try {
     const { prefix, revision } = await gameRuntime();
-    const key = `html-${packGames[slug].blob}-${revision}`;
+    const key = `html-v${deliveryRevision}-${packGames[slug].blob}-${revision}`;
     const etag = `"${key}"`;
     const responseHeaders = {
       ...headers,
@@ -49,7 +65,10 @@ export async function GET(
           );
         pending = loadGame(slug)
           .then((data) => {
-            const html = new Blob([prefix, data as Uint8Array<ArrayBuffer>]);
+            const html = new Blob([
+              prefix,
+              preparePackedGame(slug, data) as Uint8Array<ArrayBuffer>,
+            ]);
             rememberGame(key, html);
             return html;
           })

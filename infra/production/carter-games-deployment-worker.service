@@ -1,0 +1,17 @@
+[Unit]
+Description=Restricted Carter Games deployment worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+Group=carter-games
+ExecStart=/usr/bin/python3 /usr/local/sbin/carter-games-deploy-control worker run
+TimeoutStartSec=3600
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/carter-games-deployer /opt/carter-games-production /opt/carter-games /var/lib/carter-games /run/lock

@@ -1,0 +1,17 @@
+[Unit]
+Description=Restricted Carter Games deployment control service
+After=network.target
+
+[Service]
+Type=simple
+User=root
+Group=carter-games
+ExecStart=/usr/bin/python3 /usr/local/sbin/carter-games-deploy-control server
+Restart=on-failure
+RestartSec=2
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/carter-games-deployer /run/lock
