@@ -303,7 +303,7 @@ export function roomInfo(user: Actor, id: unknown): RoomInfo {
           .prepare(
             `SELECT rr.id,rr.message,rr.target,p.name AS targetName,rr.text,rr.reason,rr.created,rr.status,rr.resolution
              FROM community_room_reports rr LEFT JOIN players p ON p.id=rr.target
-             WHERE rr.room=? ORDER BY rr.id DESC LIMIT 50`,
+             WHERE rr.room=? ORDER BY CASE rr.status WHEN 'pending' THEN 0 ELSE 1 END,rr.id DESC LIMIT 50`,
           )
           .all(r.id) as RoomInfo["reports"])
       : [],

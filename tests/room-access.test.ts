@@ -46,6 +46,46 @@ it("protects private discovery, history, member details and direct sends", () =>
   expect(() => send(outsider, r.id)).toThrow("Membership");
   expect(roomHistory(owner, r.id)).toHaveLength(1);
 });
+it("keeps pending reports visible ahead of newer resolved report history", () => {
+  const owner = player();
+  const r = room(owner);
+  const insert = db().prepare(
+    `INSERT INTO community_room_reports(room,message,reporter,target,text,reason,created,status,resolution)
+     VALUES(?,?,?,?,?,?,?,'resolved','Reviewed')`,
+  );
+  for (let index = 0; index < 50; index++)
+    insert.run(
+      r.id,
+      index + 1,
+      `reporter-${index}`,
+      owner.id,
+      `evidence-${index}`,
+      "Resolved test report",
+      Date.now() - 50 + index,
+    );
+  db()
+    .prepare(
+      `INSERT INTO community_room_reports(room,message,reporter,target,text,reason,created,status)
+       VALUES(?,?,?,?,?,?,?,'pending')`,
+    )
+    .run(
+      r.id,
+      100,
+      "pending-reporter",
+      owner.id,
+      "Pending evidence",
+      "Needs review",
+      Date.now(),
+    );
+
+  const result = roomInfo(owner, r.id);
+  expect(result.reports).toHaveLength(50);
+  expect(result.reports[0]).toMatchObject({
+    message: 100,
+    reason: "Needs review",
+    status: "pending",
+  });
+});
 it("stores invitation hashes, enforces uses/expiration/revocation, and persists membership", () => {
   const owner = player(),
     first = player(),
