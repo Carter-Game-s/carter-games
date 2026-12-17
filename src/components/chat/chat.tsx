@@ -18,6 +18,7 @@ import {
   emptyConversations,
   validConversations,
   conversationTitle,
+  formatConversationTimestamp,
   regenerationHistory,
   requestHistory,
 } from "@/lib/client/conversations";
@@ -284,7 +285,12 @@ export function Chat() {
                 >
                   {c.title}
                 </button>
-                <small>{new Date(c.updated).toLocaleDateString("en-US")}</small>
+                <time
+                  dateTime={new Date(c.updated).toISOString()}
+                  title={new Date(c.updated).toLocaleString("en-US")}
+                >
+                  {formatConversationTimestamp(c.updated)}
+                </time>
                 <button
                   aria-label={`Delete ${c.title}`}
                   onClick={() => {

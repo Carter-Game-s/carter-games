@@ -9,6 +9,13 @@ export type Conversation = {
 };
 export type Conversations = { version: 1; items: Conversation[] };
 export const emptyConversations: Conversations = { version: 1, items: [] };
+const conversationTimestamp = new Intl.DateTimeFormat("en-US", {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+export function formatConversationTimestamp(timestamp: number) {
+  return conversationTimestamp.format(timestamp);
+}
 export function validConversations(v: unknown): v is Conversations {
   return (
     object(v) &&

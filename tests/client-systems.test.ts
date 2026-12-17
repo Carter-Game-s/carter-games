@@ -45,6 +45,7 @@ import {
 import {
   validConversations,
   conversationTitle,
+  formatConversationTimestamp,
   regenerationHistory,
   requestHistory,
 } from "@/lib/client/conversations";
@@ -260,6 +261,20 @@ describe("conversation history and regeneration", () => {
       }),
     ).toBe(false);
     expect(conversationTitle(messages)).toBe("Hello");
+  });
+  it("formats saved conversation timestamps with both date and time", () => {
+    const formatted = formatConversationTimestamp(Date.UTC(2026, 1, 3, 14, 5));
+    const parts = new Intl.DateTimeFormat("en-US", {
+      dateStyle: "medium",
+      timeStyle: "short",
+    })
+      .formatToParts(Date.UTC(2026, 1, 3, 14, 5))
+      .filter((part) => part.type !== "literal")
+      .map((part) => part.value);
+    expect(formatted).toContain(parts[0]);
+    expect(formatted).toContain(parts[parts.length - 1]);
+    expect(formatted).toMatch(/\d{4}/);
+    expect(formatted).toMatch(/\d{1,2}:\d{2}/);
   });
   it("regenerates only the selected response and bounds API context", () => {
     expect(regenerationHistory(messages, 1)).toEqual([messages[0]]);
