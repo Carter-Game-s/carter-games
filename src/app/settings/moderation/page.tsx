@@ -40,6 +40,7 @@ import { EmergencyControls } from "@/components/player/emergency-controls";
 import type { CommunityState } from "@/lib/player-chat/policy-types";
 import {
   useState,
+  useRef,
   useSyncExternalStore,
   type FormEvent,
   type ReactNode,
@@ -70,6 +71,10 @@ type Player = {
   username?: string | null;
   role?: string;
   moderatorName?: string | null;
+  messages?: number;
+  recentMessages?: number;
+  reports?: number;
+  roomMessages?: number;
 };
 type Overview = {
   asOf: number;
@@ -191,6 +196,18 @@ export default function ModerationPage() {
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
+  const [accountSearch, setAccountSearch] = useState("");
+  const [directoryPlayers, setDirectoryPlayers] = useState<Player[] | null>(
+    null,
+  );
+  const [directoryNext, setDirectoryNext] = useState<{
+    seen: number;
+    id: string;
+  } | null>(null);
+  const [directoryBusy, setDirectoryBusy] = useState(false);
+  const [directoryError, setDirectoryError] = useState("");
+  const directoryRequest = useRef<AbortController | null>(null);
+  const directoryRequestId = useRef(0);
 
   async function request(
     action?: string,
@@ -217,6 +234,8 @@ export default function ModerationPage() {
         throw new Error(result.error || "Moderation request failed.");
       }
       setOverview(result);
+      if (action && selected && directoryPlayers !== null)
+        void searchAccounts();
       setStatus(
         feedback ?? (action ? "Action saved." : "Moderation view updated."),
       );
@@ -235,7 +254,11 @@ export default function ModerationPage() {
     setQuery("");
   }
   function selectPlayer(id: string) {
-    setLabelDraft(overview?.players.find((p) => p.id === id)?.label ?? "");
+    setLabelDraft(
+      directoryPlayers?.find((p) => p.id === id)?.label ??
+        overview?.players.find((p) => p.id === id)?.label ??
+        "",
+    );
     if (selected !== id) {
       setPrivateText("");
       setDuration("60");
@@ -243,6 +266,9 @@ export default function ModerationPage() {
     setSelected(id);
   }
   function signOut() {
+    directoryRequest.current?.abort();
+    directoryRequest.current = null;
+    directoryRequestId.current++;
     setKey("");
     setCaseId("");
     setOverview(null);
@@ -251,11 +277,79 @@ export default function ModerationPage() {
     selectPlayer("");
     setAnnouncement("");
     setSiteText("");
+    setAccountSearch("");
+    setDirectoryPlayers(null);
+    setDirectoryNext(null);
+    setDirectoryError("");
+    setDirectoryBusy(false);
     choose("Messages");
   }
   function player(id: string) {
     selectPlayer(id);
     choose("Players");
+  }
+  async function searchAccounts(before?: { seen: number; id: string }) {
+    const term = accountSearch.trim();
+    if (overview?.viewerRole !== "admin") return;
+    if (term.length < 2 || term.length > 60) {
+      setDirectoryError("Search needs 2–60 characters.");
+      return;
+    }
+    directoryRequest.current?.abort();
+    const controller = new AbortController();
+    directoryRequest.current = controller;
+    const requestId = ++directoryRequestId.current;
+    setDirectoryBusy(true);
+    setDirectoryError("");
+    try {
+      const response = await fetch("/api/player-chat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Player-Moderator-Key": key.trim(),
+        },
+        body: JSON.stringify({
+          op: "admin",
+          action: "admin-player-search",
+          value: { query: term, ...(before ? { before } : {}) },
+        }),
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        if (response.status === 403) signOut();
+        throw new Error(result.error || "Account search failed.");
+      }
+      if (requestId !== directoryRequestId.current) return;
+      const found = Array.isArray(result.players)
+        ? (result.players as Player[])
+        : [];
+      setDirectoryPlayers((current) =>
+        before && current ? [...current, ...found] : found,
+      );
+      setDirectoryNext(result.next ?? null);
+    } catch (caught) {
+      if (
+        !controller.signal.aborted &&
+        requestId === directoryRequestId.current
+      )
+        setDirectoryError(
+          (caught as Error).message || "Account search failed.",
+        );
+    } finally {
+      if (requestId === directoryRequestId.current) setDirectoryBusy(false);
+    }
+  }
+  function changeAccountSearch(value: string) {
+    setAccountSearch(value);
+    directoryRequest.current?.abort();
+    directoryRequest.current = null;
+    directoryRequestId.current++;
+    setDirectoryPlayers(null);
+    setDirectoryNext(null);
+    setDirectoryBusy(false);
+    setDirectoryError("");
   }
   function canAction(action: string) {
     if (overview?.viewerRole !== "community_moderator") return true;
@@ -293,15 +387,27 @@ export default function ModerationPage() {
   );
   const matches = (...fields: string[]) =>
     fields.join(" ").toLowerCase().includes(query.trim().toLowerCase());
-  const roster = overview
+  const recentRoster = overview
     ? [
         ...new Map(
           [...overview.restricted, ...overview.players].map((p) => [p.id, p]),
         ).values(),
       ]
     : [];
+  const roster = directoryPlayers ?? recentRoster;
   const chosen = roster.find((p) => p.id === selected);
-  const chosenStats = overview?.playerStats?.find((p) => p.id === selected);
+  const searchedProfile = directoryPlayers?.find((p) => p.id === selected);
+  const chosenStats =
+    overview?.playerStats?.find((p) => p.id === selected) ??
+    (searchedProfile && typeof searchedProfile.messages === "number"
+      ? {
+          id: searchedProfile.id,
+          messages: searchedProfile.messages,
+          recentMessages: searchedProfile.recentMessages ?? 0,
+          reports: searchedProfile.reports ?? 0,
+          roomMessages: searchedProfile.roomMessages ?? 0,
+        }
+      : undefined);
   const restriction = duration === "permanent" ? duration : Number(duration);
   const openReports =
     overview?.totals?.openReports ??
@@ -611,266 +717,344 @@ export default function ModerationPage() {
               </>
             )}
             {tab === "Players" && (
-              <div className={styles.players}>
-                <div className={styles.list}>
-                  {roster
-                    .filter(
-                      (p) =>
-                        matches(p.name, p.label ?? "", p.id) &&
-                        (filter === "all" ||
-                          p.mute > overview.asOf ||
-                          p.ban > overview.asOf),
-                    )
-                    .map((p) => (
-                      <button
-                        key={p.id}
-                        className={styles.player}
-                        aria-pressed={chosen?.id === p.id}
-                        onClick={() => selectPlayer(p.id)}
-                      >
-                        <span>
-                          <strong>{p.label || p.name}</strong>
-                          {p.label && (
-                            <small className={styles.realName}>@{p.name}</small>
-                          )}
-                          <small className={styles.playerId}>{p.id}</small>
-                        </span>
-                        <small>
-                          {p.ban > overview.asOf
-                            ? "Banned"
-                            : p.mute > overview.asOf
-                              ? "Muted"
-                              : "Active"}
-                        </small>
-                      </button>
-                    ))}
-                  {!roster.length && (
-                    <p className={styles.meta}>No recent players.</p>
-                  )}
-                </div>
-                {chosen ? (
-                  <div className={styles.list}>
-                    <Card
-                      title={chosen.label || chosen.name}
-                      meta={
-                        chosen.seen
-                          ? "Last seen " + time.format(chosen.seen)
-                          : undefined
-                      }
-                      actions={
-                        <>
-                          {chosen.mute > overview.asOf
-                            ? button("Unmute", "unmute", chosen.id)
-                            : button(
-                                "Mute player",
-                                "mute",
-                                chosen.id,
-                                restriction,
-                              )}
-                          {chosen.ban > overview.asOf
-                            ? button("Unban", "unban", chosen.id)
-                            : button(
-                                "Ban player",
-                                "ban",
-                                chosen.id,
-                                restriction,
-                                "Ban this player from Global Chat?",
-                              )}
-                          {button(
-                            "Reset display name",
-                            "reset-name",
-                            chosen.id,
-                          )}
-                          {button(
-                            "Hide all retained messages",
-                            "hide-player",
-                            chosen.id,
-                            undefined,
-                            "Hide this player’s retained messages from the room?",
-                          )}
-                        </>
-                      }
+              <>
+                {overview.viewerRole === "admin" && (
+                  <Card title="Search all player accounts">
+                    <form
+                      className={styles.labelForm}
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void searchAccounts();
+                      }}
                     >
-                      <div className={styles.playerIdentity}>
-                        <span>
-                          Current chat name: <strong>{chosen.name}</strong>
-                        </span>
-                        <code>{chosen.id}</code>
-                      </div>
-                      <form
-                        className={styles.labelForm}
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          if (labelDraft.trim() && canAction("set-label"))
-                            void request(
-                              "set-label",
-                              chosen.id,
-                              labelDraft.trim(),
-                              "Saved moderator label.",
-                            );
-                        }}
-                      >
-                        <label>
-                          Your saved player label
-                          <input
-                            value={labelDraft}
-                            maxLength={32}
-                            placeholder="e.g. possible spam alt"
-                            onChange={(e) => setLabelDraft(e.target.value)}
-                          />
-                        </label>
-                        <button
-                          disabled={
-                            busy ||
-                            !canAction("set-label") ||
-                            labelDraft.trim().length < 2
+                      <label>
+                        Display name, saved username or stable account ID
+                        <input
+                          value={accountSearch}
+                          maxLength={60}
+                          autoComplete="off"
+                          placeholder="Enter at least 2 characters"
+                          onChange={(event) =>
+                            changeAccountSearch(event.target.value)
                           }
-                        >
-                          Save label
-                        </button>
-                        {chosen.label && (
-                          <button
-                            type="button"
-                            disabled={busy || !canAction("clear-label")}
-                            onClick={() => {
-                              setLabelDraft("");
-                              void request(
-                                "clear-label",
-                                chosen.id,
-                                undefined,
-                                "Saved label removed.",
-                              );
-                            }}
-                          >
-                            Clear label
-                          </button>
-                        )}
-                      </form>
-                      <label>
-                        Restriction length
-                        <select
-                          value={duration}
-                          onChange={(e) => setDuration(e.target.value)}
-                        >
-                          {durations.map(([value, label]) => (
-                            <option key={value} value={value}>
-                              {label}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    </Card>
-                    <Card title="Account activity">
-                      {chosenStats ? (
-                        <div className={styles.statsGrid}>
-                          <div>
-                            <strong>{chosenStats.messages}</strong>
-                            <span>Retained global messages</span>
-                          </div>
-                          <div>
-                            <strong>{chosenStats.recentMessages}</strong>
-                            <span>Last 7 days</span>
-                          </div>
-                          <div>
-                            <strong>{chosenStats.roomMessages}</strong>
-                            <span>Public room messages</span>
-                          </div>
-                          <div>
-                            <strong>{chosenStats.reports}</strong>
-                            <span>Reports received</span>
-                          </div>
-                        </div>
-                      ) : (
-                        <p className={styles.meta}>
-                          No activity data available.
-                        </p>
-                      )}
-                      <p className={styles.meta}>
-                        Activity counts are context for review, not proof of an
-                        alternate account or a rule violation.
-                      </p>
-                    </Card>
-                    <Card
-                      title="Warnings and notes"
-                      actions={
-                        <>
-                          <button
-                            disabled={
-                              busy || !canAction("warn") || !privateText.trim()
-                            }
-                            onClick={() =>
-                              void request(
-                                "warn",
-                                chosen.id,
-                                privateText,
-                                "Warning sent.",
-                              )
-                            }
-                          >
-                            Send private warning
-                          </button>
-                          <button
-                            disabled={
-                              busy || !canAction("note") || !privateText.trim()
-                            }
-                            onClick={() =>
-                              void request(
-                                "note",
-                                chosen.id,
-                                privateText,
-                                "Internal note saved.",
-                              )
-                            }
-                          >
-                            Save internal note
-                          </button>
-                          {button("Clear warning", "clear-warning", chosen.id)}
-                        </>
-                      }
-                    >
-                      <label>
-                        Warning or note
-                        <textarea
-                          rows={3}
-                          maxLength={250}
-                          value={privateText}
-                          onChange={(e) => setPrivateText(e.target.value)}
                         />
                       </label>
-                      {canAction("warning-history") &&
-                        !(
-                          overview.viewerRole === "community_moderator" &&
-                          chosen.role === "community_moderator"
-                        ) && (
-                          <WarningHistory
-                            key={chosen.id}
-                            target={chosen.id}
-                            moderatorKey={key}
-                            version={overview.audit[0]?.created ?? 0}
-                          />
-                        )}
-                      {overview.notes
-                        .filter((n) => n.user === chosen.id)
-                        .map((n) => (
-                          <p key={n.id}>
-                            {n.text} <small>{time.format(n.created)}</small>{" "}
-                            {button(
-                              "Delete note",
-                              "note-delete",
-                              n.id,
-                              undefined,
-                              "Delete this internal note?",
-                            )}
-                          </p>
-                        ))}
-                    </Card>
-                  </div>
-                ) : (
-                  <div className={styles.card}>
-                    <p>Choose a player to view actions.</p>
-                  </div>
+                      <button
+                        disabled={
+                          directoryBusy || accountSearch.trim().length < 2
+                        }
+                      >
+                        {directoryBusy ? "Searching…" : "Search all accounts"}
+                      </button>
+                      {directoryPlayers !== null && (
+                        <button
+                          type="button"
+                          disabled={directoryBusy}
+                          onClick={() => changeAccountSearch("")}
+                        >
+                          Clear search
+                        </button>
+                      )}
+                    </form>
+                    {directoryError && (
+                      <p role="alert" className={styles.feedback}>
+                        {directoryError}
+                      </p>
+                    )}
+                    {directoryPlayers !== null && (
+                      <p className={styles.meta} role="status">
+                        {directoryPlayers.length} account
+                        {directoryPlayers.length === 1 ? "" : "s"} loaded
+                        {directoryNext ? " · more results available" : ""}.
+                        Search matches current names, saved usernames, labels
+                        and stable IDs.
+                      </p>
+                    )}
+                  </Card>
                 )}
-              </div>
+                <div className={styles.players}>
+                  <div className={styles.list}>
+                    {roster
+                      .filter(
+                        (p) =>
+                          matches(p.name, p.label ?? "", p.id) &&
+                          (filter === "all" ||
+                            p.mute > overview.asOf ||
+                            p.ban > overview.asOf),
+                      )
+                      .map((p) => (
+                        <button
+                          key={p.id}
+                          className={styles.player}
+                          aria-pressed={chosen?.id === p.id}
+                          onClick={() => selectPlayer(p.id)}
+                        >
+                          <span>
+                            <strong>{p.label || p.name}</strong>
+                            {p.label && (
+                              <small className={styles.realName}>
+                                @{p.name}
+                              </small>
+                            )}
+                            <small className={styles.playerId}>{p.id}</small>
+                          </span>
+                          <small>
+                            {p.ban > overview.asOf
+                              ? "Banned"
+                              : p.mute > overview.asOf
+                                ? "Muted"
+                                : "Active"}
+                          </small>
+                        </button>
+                      ))}
+                    {!roster.length && (
+                      <p className={styles.meta}>
+                        {directoryPlayers !== null
+                          ? "No accounts match this search."
+                          : "No recent players."}
+                      </p>
+                    )}
+                    {directoryNext && (
+                      <button
+                        disabled={directoryBusy}
+                        onClick={() => void searchAccounts(directoryNext)}
+                      >
+                        {directoryBusy ? "Loading…" : "Load more accounts"}
+                      </button>
+                    )}
+                  </div>
+                  {chosen ? (
+                    <div className={styles.list}>
+                      <Card
+                        title={chosen.label || chosen.name}
+                        meta={
+                          chosen.seen
+                            ? "Last seen " + time.format(chosen.seen)
+                            : undefined
+                        }
+                        actions={
+                          <>
+                            {chosen.mute > overview.asOf
+                              ? button("Unmute", "unmute", chosen.id)
+                              : button(
+                                  "Mute player",
+                                  "mute",
+                                  chosen.id,
+                                  restriction,
+                                )}
+                            {chosen.ban > overview.asOf
+                              ? button("Unban", "unban", chosen.id)
+                              : button(
+                                  "Ban player",
+                                  "ban",
+                                  chosen.id,
+                                  restriction,
+                                  "Ban this player from Global Chat?",
+                                )}
+                            {button(
+                              "Reset display name",
+                              "reset-name",
+                              chosen.id,
+                            )}
+                            {button(
+                              "Hide all retained messages",
+                              "hide-player",
+                              chosen.id,
+                              undefined,
+                              "Hide this player’s retained messages from the room?",
+                            )}
+                          </>
+                        }
+                      >
+                        <div className={styles.playerIdentity}>
+                          <span>
+                            Current chat name: <strong>{chosen.name}</strong>
+                          </span>
+                          <code>{chosen.id}</code>
+                        </div>
+                        <form
+                          className={styles.labelForm}
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            if (labelDraft.trim() && canAction("set-label"))
+                              void request(
+                                "set-label",
+                                chosen.id,
+                                labelDraft.trim(),
+                                "Saved moderator label.",
+                              );
+                          }}
+                        >
+                          <label>
+                            Your saved player label
+                            <input
+                              value={labelDraft}
+                              maxLength={32}
+                              placeholder="e.g. possible spam alt"
+                              onChange={(e) => setLabelDraft(e.target.value)}
+                            />
+                          </label>
+                          <button
+                            disabled={
+                              busy ||
+                              !canAction("set-label") ||
+                              labelDraft.trim().length < 2
+                            }
+                          >
+                            Save label
+                          </button>
+                          {chosen.label && (
+                            <button
+                              type="button"
+                              disabled={busy || !canAction("clear-label")}
+                              onClick={() => {
+                                setLabelDraft("");
+                                void request(
+                                  "clear-label",
+                                  chosen.id,
+                                  undefined,
+                                  "Saved label removed.",
+                                );
+                              }}
+                            >
+                              Clear label
+                            </button>
+                          )}
+                        </form>
+                        <label>
+                          Restriction length
+                          <select
+                            value={duration}
+                            onChange={(e) => setDuration(e.target.value)}
+                          >
+                            {durations.map(([value, label]) => (
+                              <option key={value} value={value}>
+                                {label}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </Card>
+                      <Card title="Account activity">
+                        {chosenStats ? (
+                          <div className={styles.statsGrid}>
+                            <div>
+                              <strong>{chosenStats.messages}</strong>
+                              <span>Retained global messages</span>
+                            </div>
+                            <div>
+                              <strong>{chosenStats.recentMessages}</strong>
+                              <span>Last 7 days</span>
+                            </div>
+                            <div>
+                              <strong>{chosenStats.roomMessages}</strong>
+                              <span>Public room messages</span>
+                            </div>
+                            <div>
+                              <strong>{chosenStats.reports}</strong>
+                              <span>Reports received</span>
+                            </div>
+                          </div>
+                        ) : (
+                          <p className={styles.meta}>
+                            No activity data available.
+                          </p>
+                        )}
+                        <p className={styles.meta}>
+                          Activity counts are context for review, not proof of
+                          an alternate account or a rule violation.
+                        </p>
+                      </Card>
+                      <Card
+                        title="Warnings and notes"
+                        actions={
+                          <>
+                            <button
+                              disabled={
+                                busy ||
+                                !canAction("warn") ||
+                                !privateText.trim()
+                              }
+                              onClick={() =>
+                                void request(
+                                  "warn",
+                                  chosen.id,
+                                  privateText,
+                                  "Warning sent.",
+                                )
+                              }
+                            >
+                              Send private warning
+                            </button>
+                            <button
+                              disabled={
+                                busy ||
+                                !canAction("note") ||
+                                !privateText.trim()
+                              }
+                              onClick={() =>
+                                void request(
+                                  "note",
+                                  chosen.id,
+                                  privateText,
+                                  "Internal note saved.",
+                                )
+                              }
+                            >
+                              Save internal note
+                            </button>
+                            {button(
+                              "Clear warning",
+                              "clear-warning",
+                              chosen.id,
+                            )}
+                          </>
+                        }
+                      >
+                        <label>
+                          Warning or note
+                          <textarea
+                            rows={3}
+                            maxLength={250}
+                            value={privateText}
+                            onChange={(e) => setPrivateText(e.target.value)}
+                          />
+                        </label>
+                        {canAction("warning-history") &&
+                          !(
+                            overview.viewerRole === "community_moderator" &&
+                            chosen.role === "community_moderator"
+                          ) && (
+                            <WarningHistory
+                              key={chosen.id}
+                              target={chosen.id}
+                              moderatorKey={key}
+                              version={overview.audit[0]?.created ?? 0}
+                            />
+                          )}
+                        {overview.notes
+                          .filter((n) => n.user === chosen.id)
+                          .map((n) => (
+                            <p key={n.id}>
+                              {n.text} <small>{time.format(n.created)}</small>{" "}
+                              {button(
+                                "Delete note",
+                                "note-delete",
+                                n.id,
+                                undefined,
+                                "Delete this internal note?",
+                              )}
+                            </p>
+                          ))}
+                      </Card>
+                    </div>
+                  ) : (
+                    <div className={styles.card}>
+                      <p>Choose a player to view actions.</p>
+                    </div>
+                  )}
+                </div>
+              </>
             )}
             {tab === "Emergency" && (
               <div className={styles.players}>

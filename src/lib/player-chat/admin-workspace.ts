@@ -82,6 +82,74 @@ export function administrativeAudit(request: Request, value: unknown) {
   };
 }
 
+export function administrativePlayerSearch(request: Request, value: unknown) {
+  const actor = administrator(request);
+  const data =
+    value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  const query = typeof data.query === "string" ? data.query.trim() : "";
+  if (query.length < 2 || query.length > 60)
+    throw new Error("Search needs 2–60 characters.");
+  const prefix = query.replace(/[\\%_]/g, "\\$&") + "%";
+  let before: { seen: number; id: string } | null = null;
+  if (data.before !== undefined) {
+    if (
+      !data.before ||
+      typeof data.before !== "object" ||
+      !Number.isSafeInteger((data.before as { seen?: unknown }).seen) ||
+      Number((data.before as { seen: number }).seen) < 0 ||
+      typeof (data.before as { id?: unknown }).id !== "string" ||
+      (data.before as { id: string }).id.length > 128
+    )
+      throw new Error("Invalid player search cursor.");
+    before = data.before as { seen: number; id: string };
+  }
+  const rows = db()
+    .prepare(
+      `SELECT p.seen AS cursorSeen,p.id,p.name,l.label,a.username,
+        coalesce(a.role,'guest') AS role,p.mute,p.ban,
+        (SELECT count(*) FROM messages m WHERE m.user=p.id) AS messages,
+        (SELECT count(*) FROM messages m WHERE m.user=p.id AND m.created>?) AS recentMessages,
+        (SELECT count(*) FROM reports r WHERE r.user=p.id) AS reports,
+        (SELECT count(*) FROM player_chat_room_messages rm WHERE rm.user=p.id) AS roomMessages
+       FROM players p LEFT JOIN player_labels l ON l.user=p.id
+       LEFT JOIN player_accounts a ON a.user=p.id
+       WHERE (? IS NULL OR p.seen<? OR (p.seen=? AND p.id<?))
+         AND (p.id=? OR p.id LIKE ? ESCAPE '\\'
+           OR p.name LIKE ? ESCAPE '\\' COLLATE NOCASE
+           OR a.username LIKE ? ESCAPE '\\' COLLATE NOCASE
+           OR l.label LIKE ? ESCAPE '\\' COLLATE NOCASE)
+       ORDER BY p.seen DESC,p.id DESC LIMIT 31`,
+    )
+    .all(
+      Date.now() - 7 * 86_400_000,
+      before?.seen ?? null,
+      before?.seen ?? 0,
+      before?.seen ?? 0,
+      before?.id ?? "",
+      query,
+      prefix,
+      prefix,
+      prefix,
+      prefix,
+    ) as Array<Record<string, unknown>>;
+  const more = rows.length > 30;
+  if (more) rows.pop();
+  const last = rows.at(-1);
+  audit(actor, "admin-player-search", rows.length);
+  const next =
+    more && last
+      ? { seen: Number(last.cursorSeen), id: String(last.id) }
+      : null;
+  for (const row of rows) delete row.cursorSeen;
+  return {
+    players: rows,
+    next,
+    asOf: Date.now(),
+  };
+}
+
 // Private evidence is loaded only for a documented, full-administrator review.
 export function administrativeRoomMessages(
   request: Request,

@@ -11,6 +11,7 @@ import {
 import {
   administrativeRooms,
   administrativeAudit,
+  administrativePlayerSearch,
 } from "@/lib/player-chat/admin-workspace";
 import { POST } from "@/app/api/player-chat/route";
 const key = "c".repeat(64),
@@ -169,4 +170,83 @@ it("provides bounded read-only audit pages with actor/action/target/reason/state
       .prepare("SELECT 1 FROM community_audit WHERE action='admin-audit-view'")
       .get(),
   ).toBeDefined();
+});
+
+it("searches the full player directory by display name, saved username, ID, and label with stable pages", async () => {
+  const marker = randomUUID();
+  const playerId = "lookup-user-" + marker;
+  db()
+    .prepare("INSERT INTO players(id,name,seen,mute,ban) VALUES(?,?,?,?,?)")
+    .run(playerId, "Display-" + marker, Date.now(), 0, 0);
+  db()
+    .prepare(
+      "INSERT INTO player_accounts(user,username,salt,password_hash,role,moderator_name) VALUES(?,?,?,?,?,?)",
+    )
+    .run(
+      playerId,
+      "saved-login-" + marker,
+      "test-salt",
+      "test-hash",
+      "player",
+      null,
+    );
+  db()
+    .prepare("INSERT INTO player_labels(user,label,updated) VALUES(?,?,?)")
+    .run(playerId, "Case-Note-" + marker, Date.now());
+
+  for (const query of [
+    "DISPLAY-" + marker,
+    "saved-login-" + marker,
+    "lookup-user-" + marker.slice(0, 8),
+    "case-note-" + marker,
+  ]) {
+    const result = administrativePlayerSearch(req(), { query });
+    expect(result.players).toHaveLength(1);
+    expect(result.players[0]).toMatchObject({
+      id: playerId,
+      name: "Display-" + marker,
+      username: "saved-login-" + marker,
+      label: "Case-Note-" + marker,
+      role: "player",
+    });
+    expect(result.players[0]).not.toHaveProperty("salt");
+    expect(result.players[0]).not.toHaveProperty("password_hash");
+  }
+
+  for (let index = 0; index < 32; index++)
+    db()
+      .prepare("INSERT INTO players(id,name,seen,mute,ban) VALUES(?,?,?,?,?)")
+      .run(
+        `page-${marker}-${String(index).padStart(2, "0")}`,
+        `Batch-${marker}-${index}`,
+        Date.now() - index,
+        0,
+        0,
+      );
+  const first = administrativePlayerSearch(req(), { query: "Batch-" + marker });
+  expect(first.players).toHaveLength(30);
+  expect(first.next).not.toBeNull();
+  const second = administrativePlayerSearch(req(), {
+    query: "Batch-" + marker,
+    before: first.next,
+  });
+  expect(second.players).toHaveLength(2);
+  expect(
+    second.players.some((player) =>
+      first.players.some((row) => row.id === player.id),
+    ),
+  ).toBe(false);
+  expect(() => administrativePlayerSearch(req(), { query: "x" })).toThrow(
+    "2–60 characters",
+  );
+  expect(() =>
+    administrativePlayerSearch(req(), {
+      query: "Batch-" + marker,
+      before: { seen: -1, id: "bad" },
+    }),
+  ).toThrow("cursor");
+  expect(
+    (await request("admin-player-search", undefined, { query: "Batch" }, false))
+      .status,
+  ).toBe(403);
 });

@@ -1,0 +1,86 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import ModerationPage from "@/app/settings/moderation/page";
+
+afterEach(() => vi.unstubAllGlobals());
+
+it("searches the full account directory from the player workspace and opens its profile", async () => {
+  const requests: Array<{ body: Record<string, unknown>; headers: Headers }> =
+    [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      requests.push({
+        body,
+        headers: new Headers(init?.headers),
+      });
+      if (body.action === "admin-player-search")
+        return Response.json({
+          players: [
+            {
+              id: "stable-account-id",
+              name: "Older Account",
+              username: "saved-login",
+              role: "player",
+              label: null,
+              seen: Date.now() - 30 * 86_400_000,
+              mute: 0,
+              ban: 0,
+              messages: 9,
+              recentMessages: 2,
+              reports: 1,
+              roomMessages: 4,
+            },
+          ],
+          next: null,
+        });
+      return Response.json({
+        asOf: Date.now(),
+        online: 0,
+        viewerRole: "admin",
+        viewerPermissions: ["*"],
+        totals: { openReports: 0, restrictedPlayers: 0 },
+        community: {},
+        publicRooms: [],
+        restricted: [],
+        messages: [],
+        reports: [],
+        notes: [],
+        audit: [],
+        playerStats: [],
+        room: { locked: false, slow: 0, pinned: null },
+        site: { notice: null, pauses: {} },
+        players: [],
+      });
+    }),
+  );
+
+  render(<ModerationPage />);
+  fireEvent.change(screen.getByLabelText("Moderator key"), {
+    target: { value: "owner fixture key" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Players" }));
+  fireEvent.change(
+    screen.getByLabelText("Display name, saved username or stable account ID"),
+    { target: { value: "saved-login" } },
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Search all accounts" }));
+  fireEvent.click(await screen.findByRole("button", { name: /Older Account/ }));
+
+  expect(
+    screen.getByText("Retained global messages").previousElementSibling,
+  ).toHaveTextContent("9");
+  const search = requests.find(
+    (request) => request.body.action === "admin-player-search",
+  );
+  expect(search?.body).toMatchObject({
+    op: "admin",
+    action: "admin-player-search",
+    value: { query: "saved-login" },
+  });
+  expect(search?.headers.get("X-Player-Moderator-Key")).toBe(
+    "owner fixture key",
+  );
+});

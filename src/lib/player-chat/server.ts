@@ -109,9 +109,11 @@ export function db() {
       nonce TEXT NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL, created INTEGER NOT NULL,
       announcement INTEGER NOT NULL DEFAULT 0, UNIQUE(user, nonce));
     CREATE INDEX IF NOT EXISTS messages_user ON messages(user,id DESC);
+    CREATE INDEX IF NOT EXISTS messages_user_created ON messages(user,created);
     CREATE TABLE IF NOT EXISTS reports(id INTEGER PRIMARY KEY AUTOINCREMENT, reporter TEXT NOT NULL, user TEXT NOT NULL,
       message INTEGER NOT NULL, text TEXT NOT NULL, reason TEXT NOT NULL, created INTEGER NOT NULL,
       resolved INTEGER NOT NULL DEFAULT 0, UNIQUE(reporter,message));
+    CREATE INDEX IF NOT EXISTS reports_user ON reports(user,id DESC);
     CREATE TABLE IF NOT EXISTS hidden_messages(id INTEGER PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS room_controls(singleton INTEGER PRIMARY KEY CHECK(singleton=1),
       locked INTEGER NOT NULL DEFAULT 0, slow INTEGER NOT NULL DEFAULT 0, pinned INTEGER);
@@ -121,6 +123,8 @@ export function db() {
       text TEXT NOT NULL, created INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS player_labels(user TEXT PRIMARY KEY, label TEXT NOT NULL,
       updated INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS player_labels_lookup ON player_labels(label COLLATE NOCASE,user);
+    CREATE INDEX IF NOT EXISTS players_recent_lookup ON players(seen DESC,id DESC);
     CREATE TABLE IF NOT EXISTS site_policy(key TEXT PRIMARY KEY, text TEXT NOT NULL DEFAULT '',
       tone TEXT NOT NULL DEFAULT 'info', until INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS report_priority(id INTEGER PRIMARY KEY, level INTEGER NOT NULL);
