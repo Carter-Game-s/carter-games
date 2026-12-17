@@ -68,10 +68,10 @@ export function administrativeAudit(request: Request, value: unknown) {
   const rows = db()
     .prepare(
       `SELECT id,actor,action,target,reason,created,result FROM community_audit
- WHERE id<? ${query ? "AND (action LIKE ? ESCAPE '\\' OR target=? OR actor=?)" : ""}
+ WHERE id<? ${query ? "AND (action LIKE ? ESCAPE '\\' OR target=? OR actor=? OR reason LIKE ? ESCAPE '\\' COLLATE NOCASE)" : ""}
  ORDER BY id DESC LIMIT 41`,
     )
-    .all(before, ...(query ? [prefix, query, query] : []));
+    .all(before, ...(query ? [prefix, query, query, prefix] : []));
   const more = rows.length > 40;
   if (more) rows.pop();
   audit(actor, "admin-audit-view", rows.length);

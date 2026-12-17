@@ -146,10 +146,24 @@ it("provides bounded read-only audit pages with actor/action/target/reason/state
   expect(first.events.length).toBeLessThanOrEqual(40);
   expect(first.events[0]).toHaveProperty("actor");
   expect(first.events[0]).toHaveProperty("result");
-  const filtered = administrativeAudit(req(), { query: "room" });
-  expect(
-    filtered.events.every((e) => String(e.action).startsWith("room")),
-  ).toBe(true);
+  const marker = "audit-reason-" + randomUUID();
+  db()
+    .prepare(
+      "INSERT INTO community_audit(actor,action,target,reason,created,result) VALUES(?,?,?,?,?,?)",
+    )
+    .run(
+      "moderator-id",
+      "documented-review",
+      "room-id",
+      "Searchable note " + marker,
+      Date.now(),
+      "{}",
+    );
+  const filtered = administrativeAudit(req(), {
+    query: ("searchable note " + marker).toLowerCase(),
+  });
+  expect(filtered.events).toHaveLength(1);
+  expect(filtered.events[0].reason).toBe("Searchable note " + marker);
   expect(
     db()
       .prepare("SELECT 1 FROM community_audit WHERE action='admin-audit-view'")

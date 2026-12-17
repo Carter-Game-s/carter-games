@@ -163,8 +163,22 @@ export default function GameInfrastructureWorkspace({
 
   useEffect(() => {
     if (!control?.operation?.running) return;
-    const timer = window.setInterval(() => void refresh(), 2500);
-    return () => window.clearInterval(timer);
+    let pending = false;
+    const updateIfVisible = async () => {
+      if (document.visibilityState !== "visible" || pending) return;
+      pending = true;
+      try {
+        await refresh();
+      } finally {
+        pending = false;
+      }
+    };
+    const timer = window.setInterval(() => void updateIfVisible(), 5000);
+    document.addEventListener("visibilitychange", updateIfVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", updateIfVisible);
+    };
   }, [control?.operation?.running, refresh]);
 
   const games = useMemo(() => {

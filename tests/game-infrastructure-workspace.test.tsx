@@ -1,8 +1,26 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import GameInfrastructureWorkspace from "@/components/player/game-infrastructure-workspace";
 
+const testGlobal = globalThis as typeof globalThis & {
+  IS_REACT_ACT_ENVIRONMENT?: boolean;
+};
+const previousActEnvironment = testGlobal.IS_REACT_ACT_ENVIRONMENT;
+beforeAll(() => {
+  testGlobal.IS_REACT_ACT_ENVIRONMENT = true;
+});
+afterAll(() => {
+  if (previousActEnvironment === undefined)
+    delete testGlobal.IS_REACT_ACT_ENVIRONMENT;
+  else testGlobal.IS_REACT_ACT_ENVIRONMENT = previousActEnvironment;
+});
 afterEach(() => vi.unstubAllGlobals());
 
 it("connects without retaining the password, confirms retries, and dispatches per-game repair", async () => {
@@ -107,4 +125,80 @@ it("connects without retaining the password, confirms retries, and dispatches pe
     }),
   );
   expect(vi.mocked(window.confirm)).toHaveBeenCalledTimes(2);
+});
+
+it("pauses live status polling in hidden tabs and refreshes when visible again", async () => {
+  const calls: Array<{ action: string }> = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { action: string };
+      calls.push(body);
+      return Response.json({
+        stats: {
+          service: "Carter Games Preloader",
+          online: true,
+          ready: false,
+          state: "running",
+          completed: 0,
+          total: 0,
+          failed: 0,
+          updatedAt: null,
+          startedAt: new Date().toISOString(),
+          uptimeSeconds: 100,
+          activeTransfers: 0,
+          memoryBytes: 1024,
+          cacheBytes: 0,
+          cachedFiles: 0,
+          diskFreeBytes: 1024,
+          diskTotalBytes: 2048,
+          games: [],
+        },
+        control: {
+          connected: true,
+          expiresAt: Date.now() + 60_000,
+          operation: { running: true, state: "running", label: "Catalog sync" },
+        },
+      });
+    }),
+  );
+  const interval = vi
+    .spyOn(window, "setInterval")
+    .mockReturnValue(123 as unknown as ReturnType<typeof window.setInterval>);
+  const clearInterval = vi.spyOn(window, "clearInterval");
+  const visibility = Object.getOwnPropertyDescriptor(
+    document,
+    "visibilityState",
+  );
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    value: "hidden",
+  });
+  const view = render(<GameInfrastructureWorkspace moderatorKey="owner-key" />);
+  try {
+    await screen.findByText(/In progress.*Catalog sync/);
+    expect(interval).toHaveBeenCalledWith(expect.any(Function), 5000);
+    await act(async () => interval.mock.calls[0][0]());
+    expect(calls).toHaveLength(1);
+
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "visible",
+    });
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      await waitFor(() => expect(calls).toHaveLength(2));
+    });
+    expect(
+      calls.every((call) => call.action === "game-infrastructure-status"),
+    ).toBe(true);
+  } finally {
+    view.unmount();
+    expect(clearInterval).toHaveBeenCalledWith(123);
+    clearInterval.mockRestore();
+    interval.mockRestore();
+    if (visibility)
+      Object.defineProperty(document, "visibilityState", visibility);
+    else Reflect.deleteProperty(document, "visibilityState");
+  }
 });
