@@ -29,7 +29,12 @@ type Stats = {
   diskFreeBytes: number | null;
   diskTotalBytes: number | null;
   games: Game[];
-  sync?: { enabled: boolean; state: string; lastSuccessAt: string | null };
+  sync?: {
+    enabled: boolean;
+    paused?: boolean;
+    state: string;
+    lastSuccessAt: string | null;
+  };
 };
 type Control = {
   connected: boolean;
@@ -274,7 +279,7 @@ export default function GameInfrastructureWorkspace({
                   onClick={() => {
                     if (
                       window.confirm(
-                        "Retry verification and caching for all games?",
+                        "Verify or retry cached assets for all games?",
                       )
                     ) {
                       setControlAction("retry-all");
@@ -287,55 +292,63 @@ export default function GameInfrastructureWorkspace({
                     }
                   }}
                 >
-                  Retry failed / missing games
+                  Verify / retry all games
                 </button>
-                <button
-                  type="button"
-                  disabled={controlBusy}
-                  onClick={() => {
-                    setControlAction("sync");
-                    void sendControl(
-                      "game-infrastructure-control",
-                      undefined,
-                      undefined,
-                      "sync",
-                    );
-                  }}
-                >
-                  Sync published catalog
-                </button>
-                {stats.sync?.state === "paused" ? (
-                  <button
-                    type="button"
-                    disabled={controlBusy}
-                    onClick={() => {
-                      setControlAction("resume");
-                      void sendControl(
-                        "game-infrastructure-control",
-                        undefined,
-                        undefined,
-                        "resume",
-                      );
-                    }}
-                  >
-                    Resume catalog sync
-                  </button>
+                {stats.sync?.enabled ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={controlBusy}
+                      onClick={() => {
+                        setControlAction("sync");
+                        void sendControl(
+                          "game-infrastructure-control",
+                          undefined,
+                          undefined,
+                          "sync",
+                        );
+                      }}
+                    >
+                      Sync published catalog
+                    </button>
+                    {stats.sync.paused ? (
+                      <button
+                        type="button"
+                        disabled={controlBusy}
+                        onClick={() => {
+                          setControlAction("resume");
+                          void sendControl(
+                            "game-infrastructure-control",
+                            undefined,
+                            undefined,
+                            "resume",
+                          );
+                        }}
+                      >
+                        Resume catalog sync
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={controlBusy}
+                        onClick={() => {
+                          setControlAction("pause");
+                          void sendControl(
+                            "game-infrastructure-control",
+                            undefined,
+                            undefined,
+                            "pause",
+                          );
+                        }}
+                      >
+                        Pause catalog sync
+                      </button>
+                    )}
+                  </>
                 ) : (
-                  <button
-                    type="button"
-                    disabled={controlBusy}
-                    onClick={() => {
-                      setControlAction("pause");
-                      void sendControl(
-                        "game-infrastructure-control",
-                        undefined,
-                        undefined,
-                        "pause",
-                      );
-                    }}
-                  >
-                    Pause catalog sync
-                  </button>
+                  <p className={styles.controlsNote}>
+                    Catalog synchronization is not configured in the loader.
+                  </p>
                 )}
                 <button
                   type="button"

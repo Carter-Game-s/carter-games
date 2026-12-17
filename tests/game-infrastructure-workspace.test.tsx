@@ -67,7 +67,12 @@ it("connects without retaining the password, confirms retries, and dispatches pe
               state: "failed",
             },
           ],
-          sync: { enabled: true, state: "paused", lastSuccessAt: null },
+          sync: {
+            enabled: true,
+            paused: true,
+            state: "current",
+            lastSuccessAt: null,
+          },
         },
         control: connected
           ? {
@@ -89,7 +94,10 @@ it("connects without retaining the password, confirms retries, and dispatches pe
   fireEvent.change(password, { target: { value: "temporary-secret" } });
   fireEvent.click(screen.getByRole("button", { name: "Connect controls" }));
   expect(
-    await screen.findByRole("button", { name: "Retry failed / missing games" }),
+    await screen.findByRole("button", { name: "Verify / retry all games" }),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Resume catalog sync" }),
   ).toBeVisible();
   expect((password as HTMLInputElement).value).toBe("");
   expect(
@@ -104,7 +112,7 @@ it("connects without retaining the password, confirms retries, and dispatches pe
   expect(screen.getByText(/Verify \/ repair pack-2048/)).toBeVisible();
 
   fireEvent.click(
-    screen.getByRole("button", { name: "Retry failed / missing games" }),
+    screen.getByRole("button", { name: "Verify / retry all games" }),
   );
   await waitFor(() =>
     expect(requests.at(-1)).toMatchObject({
@@ -177,6 +185,14 @@ it("pauses live status polling in hidden tabs and refreshes when visible again",
   const view = render(<GameInfrastructureWorkspace moderatorKey="owner-key" />);
   try {
     await screen.findByText(/In progress.*Catalog sync/);
+    expect(
+      screen.getByText(
+        "Catalog synchronization is not configured in the loader.",
+      ),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Sync published catalog" }),
+    ).not.toBeInTheDocument();
     expect(interval).toHaveBeenCalledWith(expect.any(Function), 5000);
     await act(async () => interval.mock.calls[0][0]());
     expect(calls).toHaveLength(1);
