@@ -113,3 +113,39 @@ it("searches the full account directory from the player workspace and opens its 
     requests.filter((request) => request.body.action === "admin-player-search"),
   ).toHaveLength(2);
 });
+
+it("shows community moderator sections only when the account can inspect them", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () =>
+      Response.json({
+        asOf: Date.now(),
+        online: 0,
+        viewerRole: "community_moderator",
+        viewerPermissions: ["dashboard", "users.note"],
+        totals: { openReports: 0, restrictedPlayers: 0 },
+        community: {},
+        publicRooms: [],
+        restricted: [],
+        messages: [],
+        reports: [],
+        notes: [],
+        audit: [],
+        playerStats: [],
+        room: { locked: false, slow: 0, pinned: null },
+        site: { notice: null, pauses: {} },
+        players: [],
+      }),
+    ),
+  );
+  render(<ModerationPage />);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Continue as community moderator" }),
+  );
+  const nav = await screen.findByRole("navigation", {
+    name: "Moderation sections",
+  });
+  expect(nav).toContainElement(screen.getByRole("button", { name: "Players" }));
+  for (const section of ["Messages", "Purge Chat", "Reports", "Emergency"])
+    expect(screen.queryByRole("button", { name: section })).toBeNull();
+});

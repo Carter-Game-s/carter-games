@@ -535,10 +535,11 @@ export default function ModerationPage() {
           </div>
           <nav className={styles.tabs} aria-label="Moderation sections">
             {tabs
-              .filter(
-                ([name]) =>
-                  overview.viewerRole !== "community_moderator" ||
-                  ![
+              .filter(([name]) => {
+                if (overview.viewerRole !== "community_moderator") return true;
+                const permissions = new Set(overview.viewerPermissions ?? []);
+                if (
+                  [
                     "Site",
                     "Emergency",
                     "Community",
@@ -549,8 +550,28 @@ export default function ModerationPage() {
                     "Permissions",
                     "Deployments",
                     "Game Infrastructure",
-                  ].includes(name),
-              )
+                  ].includes(name)
+                )
+                  return false;
+                if (name === "Messages")
+                  return permissions.has("messages.hide");
+                if (name === "Purge Chat")
+                  return permissions.has("messages.clear-public");
+                if (name === "Reports")
+                  return (
+                    permissions.has("reports.manage") ||
+                    permissions.has("reports.priority")
+                  );
+                if (name === "Players")
+                  return [
+                    "users.warn",
+                    "users.note",
+                    "users.mute",
+                    "users.unmute",
+                    "users.label",
+                  ].some((permission) => permissions.has(permission));
+                return true;
+              })
               .map(([name, Icon]) => (
                 <button
                   type="button"
