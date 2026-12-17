@@ -1,4 +1,4 @@
-"use client";
+successfully downloaded text file (SHA: abd74bb533c85314911f3ff032060015a6936dcd)"use client";
 import dynamic from "next/dynamic";
 const PurgeWorkspace = dynamic(
   () => import("@/components/player/purge-workspace"),
@@ -193,6 +193,7 @@ export default function ModerationPage() {
   const [announcement, setAnnouncement] = useState("");
   const [privateText, setPrivateText] = useState("");
   const [labelDraft, setLabelDraft] = useState("");
+  const [nameDraft, setNameDraft] = useState("");
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
@@ -254,6 +255,10 @@ export default function ModerationPage() {
     setQuery("");
   }
   function selectPlayer(id: string) {
+    const player =
+      directoryPlayers?.find((p) => p.id === id) ??
+      overview?.players.find((p) => p.id === id);
+    setNameDraft(player?.name ?? "");
     setLabelDraft(
       directoryPlayers?.find((p) => p.id === id)?.label ??
         overview?.players.find((p) => p.id === id)?.label ??
@@ -872,6 +877,44 @@ export default function ModerationPage() {
                           </span>
                           <code>{chosen.id}</code>
                         </div>
+                        {overview.viewerRole === "admin" && (
+                          <form
+                            className={styles.labelForm}
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              if (
+                                nameDraft.trim() &&
+                                nameDraft.trim() !== chosen.name
+                              )
+                                void request(
+                                  "set-name",
+                                  chosen.id,
+                                  nameDraft.trim(),
+                                  "Public username saved.",
+                                );
+                            }}
+                          >
+                            <label>
+                              Public username
+                              <input
+                                value={nameDraft}
+                                maxLength={20}
+                                autoComplete="off"
+                                pattern="[A-Za-z0-9_-]{1,20}"
+                                onChange={(e) => setNameDraft(e.target.value)}
+                              />
+                            </label>
+                            <button
+                              disabled={
+                                busy ||
+                                nameDraft.trim().length < 1 ||
+                                nameDraft.trim() === chosen.name
+                              }
+                            >
+                              Save username
+                            </button>
+                          </form>
+                        )}
                         <form
                           className={styles.labelForm}
                           onSubmit={(e) => {
