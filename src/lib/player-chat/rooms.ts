@@ -735,6 +735,22 @@ export function manageRoom(
   } else if (action === "mute" || action === "ban" || action === "kick") {
     requireRoom(actor, r.id, action);
     const target = targetMember(actor, r, data.target);
+    const minutes = data.minutes === undefined ? 15 : data.minutes;
+    if (
+      action !== "kick" &&
+      minutes !== null &&
+      ![5, 15, 60, 360, 1440, 10080].includes(Number(minutes))
+    )
+      throw new Error("Choose a supported room restriction duration.");
+    if (
+      action !== "kick" &&
+      minutes === null &&
+      !actor.platformAdmin &&
+      r.owner !== actor.id
+    )
+      throw new Error(
+        "Only the room owner or platform administrator can make a permanent restriction.",
+      );
     issueRestriction(
       actor.id,
       {
@@ -744,11 +760,7 @@ export function manageRoom(
         target,
         reason,
         minutes:
-          action === "kick"
-            ? 5
-            : data.minutes === null
-              ? null
-              : (data.minutes ?? 15),
+          action === "kick" ? 5 : minutes === null ? null : Number(minutes),
       },
       actor.platformAdmin ? "platform" : "room",
     );

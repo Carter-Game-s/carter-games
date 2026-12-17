@@ -37,6 +37,7 @@ export function RoomTools({
     [invite, setInvite] = useState(""),
     [operation, setOperation] = useState("mute"),
     [bulkOperation, setBulkOperation] = useState("mute"),
+    [duration, setDuration] = useState("15"),
     [bulkTargets, setBulkTargets] = useState<string[]>([]),
     [permission, setPermission] = useState<string>("send"),
     [allowed, setAllowed] = useState(true);
@@ -75,6 +76,8 @@ export function RoomTools({
   const selectedOperation = operations.includes(operation)
     ? operation
     : (operations[0] ?? "");
+  const canMakePermanent = room.owner === userId || Boolean(inspection);
+  const restrictionMinutes = duration === "permanent" ? null : Number(duration);
   async function manage(
     action: string,
     settings: Record<string, unknown> = {},
@@ -124,7 +127,7 @@ export function RoomTools({
     if (busy || !info || !reason.trim() || bulkTargets.length === 0) return;
     if (
       !window.confirm(
-        `Apply ${bulkOperation} to ${bulkTargets.length} selected room members? Each action will be checked and recorded separately.`,
+        `Apply ${bulkOperation}${bulkOperation === "kick" ? "" : ` for ${duration === "permanent" ? "permanently" : `${duration} minutes}`}`} to ${bulkTargets.length} selected room members? Each action will be checked and recorded separately.`,
       )
     )
       return;
@@ -142,7 +145,7 @@ export function RoomTools({
               reason: reason.trim(),
               target,
               ...(bulkOperation === "mute" || bulkOperation === "ban"
-                ? { minutes: 15 }
+                ? { minutes: restrictionMinutes }
                 : {}),
             },
           });
@@ -306,6 +309,26 @@ export function RoomTools({
                     {can("ban") && <option value="ban">Ban 15 minutes</option>}
                   </select>
                 </label>
+                {bulkOperation !== "kick" && (
+                  <label>
+                    Restriction duration
+                    <select
+                      aria-label="Bulk restriction duration"
+                      value={duration}
+                      onChange={(event) => setDuration(event.target.value)}
+                    >
+                      <option value="5">5 minutes</option>
+                      <option value="15">15 minutes</option>
+                      <option value="60">1 hour</option>
+                      <option value="360">6 hours</option>
+                      <option value="1440">1 day</option>
+                      <option value="10080">7 days</option>
+                      {canMakePermanent && (
+                        <option value="permanent">Permanent</option>
+                      )}
+                    </select>
+                  </label>
+                )}
                 <button
                   disabled={
                     busy ||
@@ -525,10 +548,16 @@ export function RoomTools({
                   e.preventDefault();
                   if (
                     window.confirm(
-                      `Apply ${selectedOperation} to the selected member in this room?`,
+                      `Apply ${selectedOperation}${selectedOperation === "mute" || selectedOperation === "ban" ? ` for ${duration === "permanent" ? "permanently" : `${duration} minutes`}` : ""} to the selected member in this room?`,
                     )
                   )
-                    void manage(selectedOperation, { target, minutes: 15 });
+                    void manage(selectedOperation, {
+                      target,
+                      ...(selectedOperation === "mute" ||
+                      selectedOperation === "ban"
+                        ? { minutes: restrictionMinutes }
+                        : {}),
+                    });
                 }}
               >
                 <h3>Member moderation</h3>
@@ -577,6 +606,27 @@ export function RoomTools({
                     )}
                   </select>
                 </label>
+                {(selectedOperation === "mute" ||
+                  selectedOperation === "ban") && (
+                  <label>
+                    Restriction duration
+                    <select
+                      aria-label="Member restriction duration"
+                      value={duration}
+                      onChange={(event) => setDuration(event.target.value)}
+                    >
+                      <option value="5">5 minutes</option>
+                      <option value="15">15 minutes</option>
+                      <option value="60">1 hour</option>
+                      <option value="360">6 hours</option>
+                      <option value="1440">1 day</option>
+                      <option value="10080">7 days</option>
+                      {canMakePermanent && (
+                        <option value="permanent">Permanent</option>
+                      )}
+                    </select>
+                  </label>
+                )}
                 <button disabled={busy || !target || reason.trim().length < 3}>
                   Apply room action
                 </button>

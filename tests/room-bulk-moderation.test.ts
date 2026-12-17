@@ -96,6 +96,43 @@ it("enforces membership and delete grants for bulk requests and visibility recon
   ).toThrow("permission");
   expect(roomHistory(owner, room.id)).toHaveLength(3);
 });
+it("limits room moderator restriction durations and reserves permanent bans for owners/admins", () => {
+  const { owner, member, room } = fixture();
+  const target = session("");
+  acceptInvite(member, createInvite(owner, room.id, {}).token);
+  acceptInvite(target, createInvite(owner, room.id, {}).token);
+  manageRoom(owner, room.id, "moderator", {
+    target: member.id,
+    reason,
+  });
+  expect(() =>
+    manageRoom(member, room.id, "ban", {
+      target: target.id,
+      reason,
+      minutes: 30,
+    }),
+  ).toThrow("supported room restriction duration");
+  expect(() =>
+    manageRoom(member, room.id, "ban", {
+      target: target.id,
+      reason,
+      minutes: null,
+    }),
+  ).toThrow("Only the room owner");
+  const before = Date.now();
+  manageRoom(member, room.id, "mute", {
+    target: target.id,
+    reason,
+    minutes: 60,
+  });
+  const restriction = db()
+    .prepare(
+      "SELECT expires FROM community_restrictions WHERE target=? AND kind='mute' ORDER BY created DESC LIMIT 1",
+    )
+    .get(target.id) as { expires: number };
+  expect(restriction.expires).toBeGreaterThanOrEqual(before + 60 * 60_000);
+  expect(restriction.expires).toBeLessThanOrEqual(Date.now() + 60 * 60_000);
+});
 it("bounds reconciliation input and does not expose IDs from other rooms", () => {
   const a = fixture(),
     b = fixture();

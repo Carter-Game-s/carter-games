@@ -71,6 +71,9 @@ it("applies bounded room moderation sequentially and reports partial failures", 
   });
   const playerA = screen.getByLabelText("Player A");
   const playerB = screen.getByLabelText("Player B");
+  fireEvent.change(screen.getByLabelText("Bulk restriction duration"), {
+    target: { value: "60" },
+  });
   fireEvent.click(playerA);
   fireEvent.click(playerB);
   expect(screen.queryByLabelText("Owner")).toBeNull();
@@ -81,6 +84,9 @@ it("applies bounded room moderation sequentially and reports partial failures", 
   expect(
     calls.map((call) => (call.settings as { target: string }).target),
   ).toEqual(["player-a", "player-b"]);
+  expect(
+    calls.map((call) => (call.settings as { minutes: number }).minutes),
+  ).toEqual([60, 60]);
   expect(await screen.findByRole("status")).toHaveTextContent(
     "1 actions applied; 1 failed",
   );
