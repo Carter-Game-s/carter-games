@@ -787,6 +787,12 @@ export function manageRoom(
     }
   } else if (action === "pause" || action === "slow") {
     requireRoom(actor, r.id, action);
+    const minutes = data.minutes ?? 15;
+    if (![5, 15, 60, 360, 1440, 10080].includes(Number(minutes)))
+      throw new Error("Choose a supported room control duration.");
+    const seconds = data.seconds ?? 10;
+    if (action === "slow" && ![5, 10, 30, 60].includes(Number(seconds)))
+      throw new Error("Choose a supported room slow mode interval.");
     issueRestriction(
       actor.id,
       {
@@ -794,8 +800,8 @@ export function manageRoom(
         scope: "rooms",
         rooms: [r.id],
         reason,
-        minutes: data.minutes ?? 15,
-        seconds: data.seconds ?? 10,
+        minutes: Number(minutes),
+        seconds: Number(seconds),
       },
       actor.platformAdmin ? "platform" : "room",
     );

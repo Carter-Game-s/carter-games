@@ -92,3 +92,53 @@ it("applies bounded room moderation sequentially and reports partial failures", 
   );
   expect(window.confirm).toHaveBeenCalledOnce();
 });
+
+it("applies configured room pause and slow mode durations", async () => {
+  const controlInfo = { ...info, permissions: ["pause", "slow"] } as RoomInfo;
+  const calls: Record<string, unknown>[] = [];
+  vi.stubGlobal(
+    "confirm",
+    vi.fn(() => true),
+  );
+  const request = vi.fn(
+    async (_op: string, fields?: Record<string, unknown>) => {
+      calls.push(fields ?? {});
+      return { info: controlInfo };
+    },
+  );
+  render(
+    <RoomTools
+      room={room}
+      userId="moderator-id"
+      version={0}
+      request={request}
+      changed={vi.fn()}
+      left={vi.fn()}
+      inspection={controlInfo}
+    />,
+  );
+  fireEvent.click(screen.getByText("Room information & controls"));
+  fireEvent.change(screen.getByLabelText("Room action reason"), {
+    target: { value: "Coordinated room flooding" },
+  });
+  fireEvent.change(screen.getByLabelText("Room control duration"), {
+    target: { value: "60" },
+  });
+  fireEvent.change(screen.getByLabelText("Room slow mode interval"), {
+    target: { value: "30" },
+  });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Pause room for 1 hour" }),
+  );
+  await waitFor(() => expect(calls).toHaveLength(1));
+  expect(calls[0].action).toBe("pause");
+  expect(calls[0].settings).toMatchObject({ minutes: 60 });
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: "Enable 30-second slow mode for 1 hour",
+    }),
+  );
+  await waitFor(() => expect(calls).toHaveLength(2));
+  expect(calls[1].action).toBe("slow");
+  expect(calls[1].settings).toMatchObject({ minutes: 60, seconds: 30 });
+});

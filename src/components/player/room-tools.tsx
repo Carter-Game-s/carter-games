@@ -38,6 +38,8 @@ export function RoomTools({
     [operation, setOperation] = useState("mute"),
     [bulkOperation, setBulkOperation] = useState("mute"),
     [duration, setDuration] = useState("15"),
+    [roomDuration, setRoomDuration] = useState("15"),
+    [slowInterval, setSlowInterval] = useState("10"),
     [bulkTargets, setBulkTargets] = useState<string[]>([]),
     [permission, setPermission] = useState<string>("send"),
     [allowed, setAllowed] = useState(true);
@@ -78,6 +80,16 @@ export function RoomTools({
     : (operations[0] ?? "");
   const canMakePermanent = room.owner === userId || Boolean(inspection);
   const restrictionMinutes = duration === "permanent" ? null : Number(duration);
+  const roomDurationLabel =
+    roomDuration === "60"
+      ? "1 hour"
+      : roomDuration === "360"
+        ? "6 hours"
+        : roomDuration === "1440"
+          ? "1 day"
+          : roomDuration === "10080"
+            ? "7 days"
+            : `${roomDuration} minutes`;
   async function manage(
     action: string,
     settings: Record<string, unknown> = {},
@@ -673,28 +685,75 @@ export function RoomTools({
             )}
             {(can("pause") || can("slow")) && (
               <div className={styles.roomActions}>
+                <label>
+                  Room control duration
+                  <select
+                    aria-label="Room control duration"
+                    value={roomDuration}
+                    onChange={(event) => setRoomDuration(event.target.value)}
+                  >
+                    <option value="5">5 minutes</option>
+                    <option value="15">15 minutes</option>
+                    <option value="60">1 hour</option>
+                    <option value="360">6 hours</option>
+                    <option value="1440">1 day</option>
+                    <option value="10080">7 days</option>
+                  </select>
+                </label>
                 {can("pause") && (
                   <button
                     type="button"
                     disabled={busy || reason.trim().length < 3}
                     onClick={() => {
-                      if (window.confirm("Pause this room for 15 minutes?"))
-                        void manage("pause", { minutes: 15 });
+                      if (
+                        window.confirm(
+                          `Pause this room for ${roomDurationLabel}?`,
+                        )
+                      )
+                        void manage("pause", {
+                          minutes: Number(roomDuration),
+                        });
                     }}
                   >
-                    Pause room for 15 minutes
+                    Pause room for {roomDurationLabel}
                   </button>
                 )}
                 {can("slow") && (
-                  <button
-                    type="button"
-                    disabled={busy || reason.trim().length < 3}
-                    onClick={() =>
-                      void manage("slow", { minutes: 15, seconds: 10 })
-                    }
-                  >
-                    10-second slow mode for 15 minutes
-                  </button>
+                  <>
+                    <label>
+                      Slow mode interval
+                      <select
+                        aria-label="Room slow mode interval"
+                        value={slowInterval}
+                        onChange={(event) =>
+                          setSlowInterval(event.target.value)
+                        }
+                      >
+                        <option value="5">5 seconds</option>
+                        <option value="10">10 seconds</option>
+                        <option value="30">30 seconds</option>
+                        <option value="60">1 minute</option>
+                      </select>
+                    </label>
+                    <button
+                      type="button"
+                      disabled={busy || reason.trim().length < 3}
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            `Enable ${slowInterval}-second slow mode for ${roomDurationLabel}?`,
+                          )
+                        )
+                          void manage("slow", {
+                            minutes: Number(roomDuration),
+                            seconds: Number(slowInterval),
+                          });
+                      }}
+                    >
+                      Enable {slowInterval}-second slow mode for{" "}
+                      {roomDurationLabel}
+                    </button>
+                  </>
                 )}
               </div>
             )}

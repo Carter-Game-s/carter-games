@@ -206,6 +206,31 @@ it("does not offer room revocation for restriction kinds unsupported by room con
     }),
   ).toThrow("cannot be revoked from room controls");
 });
+it("restricts room pause durations and slow mode intervals to advertised choices", () => {
+  const { owner, room } = fixture();
+  expect(() =>
+    manageRoom(owner, room.id, "pause", { reason, minutes: 30 }),
+  ).toThrow("supported room control duration");
+  expect(() =>
+    manageRoom(owner, room.id, "slow", {
+      reason,
+      minutes: 15,
+      seconds: 7,
+    }),
+  ).toThrow("supported room slow mode interval");
+  manageRoom(owner, room.id, "slow", {
+    reason,
+    minutes: 60,
+    seconds: 30,
+  });
+  const restriction = db()
+    .prepare(
+      "SELECT expires,seconds FROM community_restrictions WHERE kind='slow' AND rooms=? ORDER BY created DESC LIMIT 1",
+    )
+    .get(JSON.stringify([room.id])) as { expires: number; seconds: number };
+  expect(restriction.seconds).toBe(30);
+  expect(restriction.expires).toBeGreaterThan(Date.now());
+});
 it("bounds reconciliation input and does not expose IDs from other rooms", () => {
   const a = fixture(),
     b = fixture();
