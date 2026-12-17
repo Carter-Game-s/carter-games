@@ -146,7 +146,9 @@ async function load(slug: string): Promise<Buffer> {
   const game = packGames[slug];
   if (process.env.GAME_ASSET_BASE_URL) {
     try {
-      return await loadVPSGame(slug);
+      const body = await loadVPSGame(slug);
+      if (slug !== "pack-five-nights-at-epsteins") await cacheGame(slug, body);
+      return body;
     } catch {
       console.warn(
         "VPS game asset unavailable; using the existing game fallback.",
@@ -172,7 +174,7 @@ async function load(slug: string): Promise<Buffer> {
     if (game.path !== `game-assets/${slug}.html`)
       throw new Error("Invalid published game path.");
     const body = await readPublishedSource(slug, game);
-    await cacheGame(slug, body);
+    if (slug !== "pack-five-nights-at-epsteins") await cacheGame(slug, body);
     return body;
   }
 

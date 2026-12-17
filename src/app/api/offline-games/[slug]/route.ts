@@ -1,6 +1,11 @@
 import { gameRuntime } from "@/lib/offline-games/runtime";
 import { hotGame, rememberGame } from "@/lib/offline-games/hot-cache";
 import { loadGame, packGames } from "@/lib/offline-games/assets";
+import {
+  prepareFiveNightsBundle,
+  preparePackedGame,
+  readPreparedFiveNightsBundle,
+} from "@/lib/offline-games/prepare";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const headers = {
@@ -14,22 +19,7 @@ const headers = {
   "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
 };
 const inFlight = new Map<string, Promise<Blob>>();
-const deliveryRevision = "3";
-
-function preparePackedGame(slug: string, data: Uint8Array<ArrayBufferLike>) {
-  if (slug !== "pack-2048") return data;
-
-  // The upstream single-file 2048 page references a stylesheet that is not
-  // included in its pinned HTML blob. Remove only that missing optional font
-  // import so the game uses its existing system-font fallback offline.
-  const html = Buffer.from(data).toString("utf8");
-  return Buffer.from(
-    html.replace(
-      /@import\s+url\(["']?fonts\/clear-sans\.css["']?\)\s*;?/gi,
-      "",
-    ),
-  );
-}
+const deliveryRevision = "5";
 
 export async function GET(
   request: Request,
@@ -44,6 +34,13 @@ export async function GET(
     const etag = `"${key}"`;
     const responseHeaders = {
       ...headers,
+      ...(slug === "pack-five-nights-at-epsteins"
+        ? {
+            "Content-Security-Policy": headers[
+              "Content-Security-Policy"
+            ].replace("connect-src blob:", "connect-src 'self' blob:"),
+          }
+        : {}),
       ETag: etag,
       "Cache-Control": "private, max-age=300",
     };
@@ -55,6 +52,13 @@ export async function GET(
     )
       return new Response(null, { status: 304, headers: responseHeaders });
     let body = hotGame(key);
+    if (!body && slug === "pack-five-nights-at-epsteins") {
+      const prepared = await readPreparedFiveNightsBundle(packGames[slug].blob);
+      if (prepared) {
+        body = new Blob([prefix, prepared as Uint8Array<ArrayBuffer>]);
+        rememberGame(key, body);
+      }
+    }
     if (!body) {
       let pending = inFlight.get(key);
       if (!pending) {
@@ -64,10 +68,14 @@ export async function GET(
             { status: 503, headers: { ...headers, "Retry-After": "2" } },
           );
         pending = loadGame(slug)
-          .then((data) => {
+          .then(async (data) => {
+            const prepared =
+              slug === "pack-five-nights-at-epsteins"
+                ? await prepareFiveNightsBundle(data, packGames[slug].blob)
+                : preparePackedGame(slug, data);
             const html = new Blob([
               prefix,
-              preparePackedGame(slug, data) as Uint8Array<ArrayBuffer>,
+              prepared as Uint8Array<ArrayBuffer>,
             ]);
             rememberGame(key, html);
             return html;
