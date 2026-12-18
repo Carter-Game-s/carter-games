@@ -130,6 +130,27 @@ export function TmdbDetail({
 }) {
   const detail = initial;
   const [playing, setPlaying] = useState<{ path: string; label: string } | null>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    const sync = () => setExpanded(document.fullscreenElement === stage.current && !!stage.current);
+    document.addEventListener("fullscreenchange", sync);
+    return () => document.removeEventListener("fullscreenchange", sync);
+  }, []);
+  async function toggleFullscreen() {
+    if (expanded) {
+      if (document.fullscreenElement === stage.current && document.fullscreenElement)
+        await document.exitFullscreen();
+      setExpanded(false);
+      return;
+    }
+    setExpanded(true);
+    try {
+      await stage.current?.requestFullscreen?.();
+    } catch {
+      // Keep the viewport-sized stage when native fullscreen is unavailable.
+    }
+  }
   const theater = useRef<HTMLDialogElement>(null);
   const [season, setSeason] = useState(1);
   const [episodeData, setEpisodeData] = useState<EpisodeData | null>(null);
@@ -246,7 +267,7 @@ export function TmdbDetail({
         ref={theater}
         className="watchTheater"
         aria-label={playing?.label ?? "Video player"}
-        onClose={() => setPlaying(null)}
+        onClose={() => { setExpanded(false); setPlaying(null); }}
       >
         <header className="watchBar">
           <button type="button" aria-label="Back to title" onClick={() => theater.current?.close()}>
@@ -257,14 +278,18 @@ export function TmdbDetail({
             <small>{[(detail.release_date || detail.first_air_date || "").slice(0, 4), "VidLink"].filter(Boolean).join(" · ")}</small>
           </div>
         </header>
+        <div ref={stage} className={`watchStage ${expanded ? "expanded" : ""}`}>
+          <button className="expandButton" type="button" aria-pressed={expanded} onClick={toggleFullscreen}>
+            {expanded ? "Exit fullscreen" : "Fullscreen"}
+          </button>
         {playing && (
           <iframe
             title={playing.label}
             src={`https://vidlink.pro/${playing.path}`}
-            allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
-            allowFullScreen
+            allow="autoplay; picture-in-picture; encrypted-media; fullscreen 'none'"
           />
         )}
+        </div>
       </dialog>
       <style jsx>{`
         .watchTheater {
@@ -285,6 +310,13 @@ export function TmdbDetail({
         }
         .watchBar h2 { font-size: clamp(1rem, 2vw, 1.3rem); margin: 0; line-height: 1.25; }
         .watchBar small { color: #c8ad9e; }
+        .watchStage { position: relative; min-height: 0; background: black; }
+        .watchStage.expanded { position: fixed; inset: 0; z-index: 1; }
+        .expandButton {
+          position: absolute; z-index: 1; top: max(8px, env(safe-area-inset-top));
+          right: max(8px, env(safe-area-inset-right)); padding: 8px 12px;
+          color: white; background: #202126e6; border: 0; border-radius: 8px; cursor: pointer;
+        }
         .watchTheater iframe { display: block; height: 100%; width: 100%; border: 0; background: black; }
       `}</style>
       <nav className={styles.nav} aria-label="Entertainment navigation">
