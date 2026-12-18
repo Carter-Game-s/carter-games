@@ -142,6 +142,7 @@ export function MediaLibrary({
   collections,
   featuredIds = [],
   enabled = true,
+  southParkApproved = false,
   initialView = "all",
   initialKind = "all",
 }: {
@@ -149,6 +150,7 @@ export function MediaLibrary({
   collections?: Collections | null;
   featuredIds?: string[];
   enabled?: boolean;
+  southParkApproved?: boolean;
   initialView?: string;
   initialKind?: "all" | "movie" | "tv";
 }) {
@@ -201,11 +203,13 @@ export function MediaLibrary({
   const matches = curated.filter((entry) =>
     entry.title.toLowerCase().includes(query.toLowerCase()),
   );
-  const episodeMatches = officialEpisodes.filter((item) =>
-    `South Park ${item.title} ${item.description} season ${item.season} episode ${item.episode}`
-      .toLowerCase()
-      .includes(query.trim().toLowerCase()),
-  );
+  const episodeMatches = southParkApproved
+    ? officialEpisodes.filter((item) =>
+        `South Park ${item.title} ${item.description} season ${item.season} episode ${item.episode}`
+          .toLowerCase()
+          .includes(query.trim().toLowerCase()),
+      )
+    : [];
   const remoteList = (collections?.trending ?? []).filter(
     (item) => kind === "all" || item.kind === kind,
   );
@@ -1099,7 +1103,7 @@ export function MediaLibrary({
                 ))}
               </div>
             </section>
-            {(kind === "all" || kind === "tv") && (
+            {southParkApproved && (kind === "all" || kind === "tv") && (
               <section className={styles.official}>
                 <h2>Official viewing links</h2>
                 <p>

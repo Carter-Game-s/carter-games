@@ -23,3 +23,9 @@ VidLink is intentionally not configured: its public documentation describes cont
 Watchlist, recent-title history, watched-episode markers, and progress from the reviewed HTML video player remain available in local browser storage. When a visitor is signed in, those lists are merged with an account-owned SQLite row and synchronized to that account. No user media state is shared between accounts.
 
 The Entertainment administrator section uses the existing administrator key enforcement and shared audit table. It manages section visibility and featured TMDB IDs, and provides an on-demand TMDB health check. It does not expose a generic stream URL editor.
+
+## Approval queue
+
+Administrators can fetch up to 60 TMDB popular movies and queue the original South Park television series by exact title and 1997 first-air year. Imports are unique by media type and TMDB ID. New records stay pending; re-fetch refreshes pending metadata while retaining approvals and rejections. Only approved imports are returned by public search, discovery, home collections, title details, and season endpoints. South Park's four official episode links are shown only after its show record is approved. TMDB credentials must be configured before the fetch actions work.
+
+VidLink's published page documents /movie/{tmdbId} and /tv/{tmdbId}/{season}/{episode}, and describes its catalog as scraped from multiple websites. It does not establish licensing or distribution rights for the streams, so Carter Games does not embed it. Approved TMDB metadata and episode lists do not create a playback source; viewers are directed to official provider listings.

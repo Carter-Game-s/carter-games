@@ -2,8 +2,8 @@ import { expect, it } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MediaLibrary } from "@/components/media/library";
 
-it("shows four official viewing links and keeps episode links scoped to TV", () => {
-  render(<MediaLibrary entries={[]} />);
+it("shows four official viewing links only for an approved South Park show", () => {
+  render(<MediaLibrary entries={[]} southParkApproved />);
   expect(
     screen.getByRole("heading", { name: "Official viewing links" }),
   ).toBeVisible();
@@ -25,4 +25,16 @@ it("shows four official viewing links and keeps episode links scoped to TV", () 
   expect(
     screen.queryByRole("heading", { name: "Official viewing links" }),
   ).not.toBeInTheDocument();
+});
+
+it("keeps South Park episode links private until show approval", () => {
+  render(<MediaLibrary entries={[]} />);
+  expect(
+    screen.queryByRole("heading", { name: "Official viewing links" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryAllByRole("link").filter((link) =>
+      link.getAttribute("href")?.startsWith("https://southpark.cc.com/episodes/"),
+    ),
+  ).toHaveLength(0);
 });

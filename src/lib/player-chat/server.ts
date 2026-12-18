@@ -131,6 +131,17 @@ export function db() {
       watched_episodes TEXT NOT NULL DEFAULT '[]', progress TEXT NOT NULL DEFAULT '{}', updated INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS entertainment_admin_config (
       key TEXT PRIMARY KEY, value TEXT NOT NULL, actor TEXT NOT NULL, updated INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS entertainment_imports (
+      media_type TEXT NOT NULL CHECK(media_type IN ('movie','tv')),
+      tmdb_id INTEGER NOT NULL CHECK(tmdb_id > 0), title TEXT NOT NULL,
+      overview TEXT NOT NULL DEFAULT '', release_date TEXT NOT NULL DEFAULT '',
+      poster_path TEXT, backdrop_path TEXT, rating REAL,
+      genre_ids TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'pending'
+        CHECK(status IN ('pending','approved','rejected')),
+      added_at INTEGER NOT NULL, reviewed_at INTEGER, reviewer TEXT,
+      PRIMARY KEY(media_type, tmdb_id));
+    CREATE INDEX IF NOT EXISTS entertainment_imports_status
+      ON entertainment_imports(status, added_at DESC);
     CREATE INDEX IF NOT EXISTS player_labels_lookup ON player_labels(label COLLATE NOCASE,user);
     CREATE INDEX IF NOT EXISTS players_recent_lookup ON players(seen DESC,id DESC);
     CREATE TABLE IF NOT EXISTS site_policy(key TEXT PRIMARY KEY, text TEXT NOT NULL DEFAULT '',

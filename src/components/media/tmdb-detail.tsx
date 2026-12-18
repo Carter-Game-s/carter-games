@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, Check, Play, Plus } from "lucide-react";
 import { useStorage } from "@/lib/storage/use-storage";
 import styles from "./media.module.css";
+import { officialEpisodes } from "@/lib/media/official-episodes";
 
 export type Title = {
   id: number;
@@ -168,6 +169,10 @@ export function TmdbDetail({
     return () => controller.abort();
   }, [detail, id, kind, season]);
   const title = detail.title ?? detail.name ?? "Untitled";
+  const isOriginalSouthPark =
+    kind === "tv" &&
+    title.trim().toLocaleLowerCase("en-US") === "south park" &&
+    detail.first_air_date?.startsWith("1997");
   const country =
     typeof navigator === "undefined"
       ? "US"
@@ -331,6 +336,10 @@ export function TmdbDetail({
             <span className={styles.eyebrow}>LEGAL VIEWING OPTIONS</span>
             <h2>Where to watch</h2>
           </div>
+          <p className={styles.note}>
+            Metadata and episode listings are not playback sources. Watch
+            through an official service listed for your region.
+          </p>
           {providerGuide && available.length ? (
             <>
               <div className={styles.providerList}>
@@ -454,6 +463,32 @@ export function TmdbDetail({
                   </article>
                 );
               })}
+            </div>
+          </section>
+        )}
+        {isOriginalSouthPark && (
+          <section className={styles.official}>
+            <h2>Official South Park viewing links</h2>
+            <p>
+              Availability, login, and age restrictions are set by South Park
+              Studios.
+            </p>
+            <div className={styles.officialGrid}>
+              {officialEpisodes.map((item) => (
+                <a
+                  key={item.path}
+                  href={`https://southpark.cc.com/episodes/${item.path}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <span>
+                    TV-MA · Season {item.season} · Episode {item.episode}
+                  </span>
+                  <strong>{item.title}</strong>
+                  <small>{item.description}</small>
+                  <u>Watch at South Park Studios ↗</u>
+                </a>
+              ))}
             </div>
           </section>
         )}

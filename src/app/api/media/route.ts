@@ -1,15 +1,20 @@
 import { NextResponse } from "next/server";
 import { allowRequest } from "@/lib/proxy/security";
 import {
-  discoverTitles,
   getGenres,
-  getHomeCollections,
   getSeasonDetails,
   getTitleDetails,
-  searchTitles,
   tmdbConfigured,
 } from "@/lib/media/tmdb";
 import { getEntertainmentSettings } from "@/lib/media/settings";
+import {
+  discoverApprovedTitles,
+  filterDetailToApprovedTitles,
+  getApprovedHomeCollections,
+  detailFromApprovedImport,
+  getApprovedImportedTitle,
+  searchApprovedTitles,
+} from "@/lib/media/imports";
 
 export const dynamic = "force-dynamic";
 function clientKey(request: Request) {
@@ -51,11 +56,6 @@ export async function GET(request: Request) {
       { error: "Please slow down and try again shortly." },
       { status: 429 },
     );
-  if (!tmdbConfigured())
-    return NextResponse.json(
-      { error: "Entertainment discovery is not configured yet." },
-      { status: 503 },
-    );
   if (!getEntertainmentSettings().enabled)
     return NextResponse.json(
       { error: "Entertainment is temporarily unavailable." },
@@ -65,9 +65,9 @@ export async function GET(request: Request) {
   const action = params.get("action") ?? "home";
   try {
     let data: unknown;
-    if (action === "home") data = await getHomeCollections();
+    if (action === "home") data = getApprovedHomeCollections();
     else if (action === "search")
-      data = await searchTitles(
+      data = searchApprovedTitles(
         params.get("q") ?? "",
         Number(params.get("page") ?? 1),
         params.get("kind") ?? "all",
@@ -76,7 +76,7 @@ export async function GET(request: Request) {
       const kind = params.get("kind") === "tv" ? "tv" : "movie";
       const rawGenre = Number(params.get("genre"));
       const rawYear = Number(params.get("year"));
-      data = await discoverTitles({
+      data = discoverApprovedTitles({
         kind,
         genre:
           Number.isInteger(rawGenre) && rawGenre > 0 ? rawGenre : undefined,
@@ -85,12 +85,24 @@ export async function GET(request: Request) {
         page: Number(params.get("page") ?? 1),
       });
     } else if (action === "genres") {
+      if (!tmdbConfigured())
+        return NextResponse.json(
+          { error: "TMDB metadata is not configured yet." },
+          { status: 503 },
+        );
       const kind = params.get("kind") === "tv" ? "tv" : "movie";
       data = await getGenres(kind);
     } else if (action === "details") {
       const kind = params.get("kind") === "tv" ? "tv" : "movie";
       const id = Number(params.get("id"));
-      data = await getTitleDetails(kind, id);
+      const approved = getApprovedImportedTitle(kind, id);
+      if (!approved)
+        return NextResponse.json(
+          { error: "This title has not been approved for the public catalog." },
+          { status: 404 },
+        );
+      if (!tmdbConfigured()) data = detailFromApprovedImport(approved);
+      else data = filterDetailToApprovedTitles(await getTitleDetails(kind, id));
     } else if (action === "season") {
       const id = Number(params.get("id"));
       const season = Number(params.get("season"));
@@ -104,6 +116,16 @@ export async function GET(request: Request) {
         return NextResponse.json(
           { error: "Invalid show or season." },
           { status: 400 },
+        );
+      if (!getApprovedImportedTitle("tv", id))
+        return NextResponse.json(
+          { error: "This show has not been approved for the public catalog." },
+          { status: 404 },
+        );
+      if (!tmdbConfigured())
+        return NextResponse.json(
+          { error: "TMDB metadata is not configured yet." },
+          { status: 503 },
         );
       data = await getSeasonDetails(id, season);
     } else

@@ -8,6 +8,11 @@ import { TmdbDetail } from "@/components/media/tmdb-detail";
 import type { Title } from "@/components/media/tmdb-detail";
 import styles from "@/components/media/media.module.css";
 import { getEntertainmentSettings } from "@/lib/media/settings";
+import {
+  detailFromApprovedImport,
+  filterDetailToApprovedTitles,
+  getApprovedImportedTitle,
+} from "@/lib/media/imports";
 export const dynamic = "force-dynamic";
 export default async function MoviePage({
   params,
@@ -21,17 +26,22 @@ export default async function MoviePage({
   const tmdbMatch = /^tmdb-(movie|tv)-(\d{1,10})$/.exec(slug);
   if (tmdbMatch) {
     const [, kind, id] = tmdbMatch;
-    if (!tmdbConfigured()) notFound();
-    let initial: Record<string, unknown>;
+    const mediaKind = kind as "movie" | "tv";
+    const approved = getApprovedImportedTitle(mediaKind, Number(id));
+    if (!approved) notFound();
+    let initial: Record<string, unknown> = detailFromApprovedImport(approved);
     try {
-      initial = await getTitleDetails(kind as "movie" | "tv", Number(id));
+      if (tmdbConfigured())
+        initial = filterDetailToApprovedTitles(
+          await getTitleDetails(mediaKind, Number(id)),
+        );
     } catch {
-      notFound();
+      // Approved records retain a useful details page if TMDB is unavailable.
     }
     return (
       <TmdbDetail
         key={slug}
-        kind={kind as "movie" | "tv"}
+        kind={mediaKind}
         id={Number(id)}
         initial={initial as unknown as Title}
       />
@@ -77,15 +87,17 @@ export async function generateMetadata({
   const { slug } = await params;
   const tmdbMatch = /^tmdb-(movie|tv)-(\d{1,10})$/.exec(slug);
   if (tmdbMatch) {
-    let title = "Entertainment title";
-    let description = "Browse legal viewing options and entertainment details.";
-    let poster: string | undefined;
+    const mediaKind = tmdbMatch[1] as "movie" | "tv";
+    const approved = getApprovedImportedTitle(mediaKind, Number(tmdbMatch[2]));
+    if (!approved) notFound();
+    let title = approved.title;
+    let description =
+      approved.description ||
+      "Browse legal viewing options and entertainment details.";
+    let poster = approved.poster ?? undefined;
     if (tmdbConfigured()) {
       try {
-        const detail = await getTitleDetails(
-          tmdbMatch[1] as "movie" | "tv",
-          Number(tmdbMatch[2]),
-        );
+        const detail = await getTitleDetails(mediaKind, Number(tmdbMatch[2]));
         const text = tmdbMatch[1] === "tv" ? detail.name : detail.title;
         if (typeof text === "string") title = text;
         if (typeof detail.overview === "string")

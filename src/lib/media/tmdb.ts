@@ -131,6 +131,44 @@ export async function getHomeCollections() {
   };
 }
 
+export async function getPopularMovieCandidates(limit = 60) {
+  const safeLimit = Math.max(1, Math.min(60, Math.floor(limit)));
+  const pageCount = Math.ceil(safeLimit / 20);
+  const pages = await Promise.all(
+    Array.from({ length: pageCount }, (_, index) =>
+      titles("/movie/popular", { page: String(index + 1) }),
+    ),
+  );
+  const seen = new Set<number>();
+  return pages
+    .flatMap((page) => page.results)
+    .filter((title) => {
+      if (title.kind !== "movie" || seen.has(title.id)) return false;
+      seen.add(title.id);
+      return true;
+    })
+    .slice(0, safeLimit);
+}
+
+export async function findOriginalSouthPark() {
+  const result = await tmdb<ListResponse>("/search/tv", {
+    query: "South Park",
+    first_air_date_year: "1997",
+    include_adult: "false",
+    language: "en-US",
+    page: "1",
+  });
+  const candidates = (result.results ?? [])
+    .map(normalizeTitle)
+    .filter((item): item is TmdbTitle => !!item && item.kind === "tv")
+    .filter(
+      (item) =>
+        item.title.trim().toLocaleLowerCase("en-US") === "south park" &&
+        item.released.slice(0, 4) === "1997",
+    );
+  return candidates[0] ?? null;
+}
+
 export async function searchTitles(query: string, page = 1, kind = "all") {
   const normalized = query.trim().slice(0, 100);
   if (!normalized) return { results: [], page: 1, totalPages: 1 };

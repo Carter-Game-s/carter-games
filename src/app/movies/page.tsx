@@ -1,6 +1,9 @@
 import { MediaLibrary } from "@/components/media/library";
 import { loadCatalog } from "@/lib/media/server";
-import { getHomeCollections, tmdbConfigured } from "@/lib/media/tmdb";
+import {
+  getApprovedHomeCollections,
+  approvedImportedTitles,
+} from "@/lib/media/imports";
 import { getEntertainmentSettings } from "@/lib/media/settings";
 export const dynamic = "force-dynamic";
 export default async function MoviesPage({
@@ -17,18 +20,19 @@ export default async function MoviesPage({
   const initialKind =
     search.kind === "movie" || search.kind === "tv" ? search.kind : "all";
   const settings = getEntertainmentSettings();
-  const [entries, collections] = await Promise.all([
-    loadCatalog(),
-    settings.enabled && tmdbConfigured()
-      ? getHomeCollections().catch(() => null)
-      : Promise.resolve(null),
-  ]);
+  const entries = await loadCatalog();
+  const approved = approvedImportedTitles("tv");
+  const collections = settings.enabled ? getApprovedHomeCollections() : null;
   return (
     <MediaLibrary
       entries={entries}
       collections={collections}
       featuredIds={settings.featuredIds}
       enabled={settings.enabled}
+      southParkApproved={approved.some(
+        (item) =>
+          item.title === "South Park" && item.released.startsWith("1997"),
+      )}
       initialView={initialView}
       initialKind={initialKind}
     />
