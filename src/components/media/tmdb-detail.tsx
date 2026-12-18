@@ -249,8 +249,13 @@ export function TmdbDetail({
         onClose={() => setPlaying(null)}
       >
         <header className="watchBar">
-          <div><small>CARTER GAMES / VIDLINK</small><h2>{playing?.label}</h2></div>
-          <button type="button" onClick={() => theater.current?.close()}>Close</button>
+          <button type="button" aria-label="Back to title" onClick={() => theater.current?.close()}>
+            <ArrowLeft size={20} aria-hidden="true" />
+          </button>
+          <div>
+            <h2>{playing?.label}</h2>
+            <small>{[(detail.release_date || detail.first_air_date || "").slice(0, 4), "VidLink"].filter(Boolean).join(" · ")}</small>
+          </div>
         </header>
         {playing && (
           <iframe
@@ -263,19 +268,24 @@ export function TmdbDetail({
       </dialog>
       <style jsx>{`
         .watchTheater {
-          position: fixed; inset: 0; margin: auto; padding: 0;
-          width: min(94vw, 1280px); max-height: 96dvh;
-          color: #faf8f5; background: #0e0f11;
-          border: 1px solid #393a40; border-radius: 14px;
-          box-shadow: 0 24px 96px #000b;
+          position: fixed; inset: 0; margin: 0; padding: 0; box-sizing: border-box;
+          width: 100%; height: 100%; height: 100dvh; max-width: none; max-height: none;
+          color: #f6f4ef; background: #08090b; border: 0; overflow: hidden;
         }
-        .watchTheater::backdrop { background: rgb(5 6 8 / 95%); }
-        .watchBar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 12px 18px; }
-        .watchBar small { font: 700 10px/1.2 system-ui; letter-spacing: .14em; color: #efa98b; }
-        .watchBar h2 { margin: 3px 0 0; font-size: clamp(1rem, 2vw, 1.35rem); line-height: 1.2; }
-        .watchBar button { background: #24262b; border: 1px solid #474950; color: white; padding: 7px 13px; border-radius: 7px; cursor: pointer; }
-        .watchTheater iframe { display: block; width: 100%; aspect-ratio: 16/9; max-height: 76dvh; border: 0; background: black; }
-        @media (max-width: 600px) { .watchTheater { width: 100vw; max-width: 100vw; border-radius: 0; } }
+        .watchTheater[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+        .watchTheater::backdrop { background: black; }
+        .watchBar {
+          display: flex; align-items: center; gap: 12px;
+          padding: max(8px, env(safe-area-inset-top)) 16px 8px max(16px, env(safe-area-inset-left));
+          border-bottom: 1px solid #2b2c2f;
+        }
+        .watchBar button {
+          display: grid; place-items: center; flex: none; width: 44px; height: 44px;
+          background: #202126; color: inherit; border: 0; border-radius: 50%; cursor: pointer;
+        }
+        .watchBar h2 { font-size: clamp(1rem, 2vw, 1.3rem); margin: 0; line-height: 1.25; }
+        .watchBar small { color: #c8ad9e; }
+        .watchTheater iframe { display: block; height: 100%; width: 100%; border: 0; background: black; }
       `}</style>
       <nav className={styles.nav} aria-label="Entertainment navigation">
         <Link className={styles.brand} href="/movies">
