@@ -129,6 +129,7 @@ export function TmdbDetail({
   initial: Title;
 }) {
   const detail = initial;
+  const [playing, setPlaying] = useState<string | null>(null);
   const [season, setSeason] = useState(1);
   const [episodeData, setEpisodeData] = useState<EpisodeData | null>(null);
   const [episodeError, setEpisodeError] = useState("");
@@ -216,6 +217,31 @@ export function TmdbDetail({
   const logo =
     detail.images?.logos?.find((item) => item.iso_639_1 === "en") ??
     detail.images?.logos?.find((item) => !item.iso_639_1);
+  function playback(path: string, label: string) {
+    return (
+      <div>
+        <button
+          type="button"
+          className={styles.primaryAction}
+          aria-expanded={playing === path}
+          onClick={() => setPlaying(playing === path ? null : path)}
+        >
+          {playing === path ? "Close player" : "Play on VidLink"}
+        </button>
+        {playing === path && (
+          <iframe
+            title={label}
+            src={`https://vidlink.pro/${path}`}
+            allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
+            sandbox="allow-scripts allow-same-origin allow-presentation"
+            allowFullScreen
+            style={{ display: "block", width: "100%", aspectRatio: "16/9", border: 0 }}
+          />
+        )}
+      </div>
+    );
+  }
+
   const toggleWatchlist = () =>
     setWatchlist(
       watchlist.includes(key)
@@ -331,6 +357,7 @@ export function TmdbDetail({
         )}
       </div>
       <div className={`${styles.content} ${styles.detailContent}`}>
+        {kind === "movie" && playback(`movie/${id}`, title)}
         <section className={styles.providerSection}>
           <div>
             <span className={styles.eyebrow}>LEGAL VIEWING OPTIONS</span>
@@ -433,6 +460,10 @@ export function TmdbDetail({
                         {episode.air_date ? ` · ${episode.air_date}` : ""}
                       </span>
                       <h3>{episode.name}</h3>
+                      {playback(
+                        `tv/${id}/${season}/${episode.episode_number}`,
+                        `${title} · S${season} E${episode.episode_number} · ${episode.name}`,
+                      )}
                       <p>
                         {episode.overview || "Episode synopsis unavailable."}
                       </p>
