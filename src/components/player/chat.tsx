@@ -847,6 +847,7 @@ export function GlobalChat({
         setName(result.name);
         setRegistered(true);
         setLoginName(result.loginName || accountUsername.trim());
+        window.dispatchEvent(new Event("carter-account-changed"));
         setNote("Account created. Your username is now saved to this account.");
       } else {
         await act("login", {

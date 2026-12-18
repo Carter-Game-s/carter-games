@@ -40,6 +40,10 @@ const GameInfrastructureWorkspace = dynamic(
   () => import("@/components/player/game-infrastructure-workspace"),
   { loading: () => <p role="status">Loading game infrastructure…</p> },
 );
+const EntertainmentWorkspace = dynamic(
+  () => import("@/components/admin/entertainment-workspace"),
+  { loading: () => <p role="status">Loading entertainment settings…</p> },
+);
 import {
   moderatorCapabilities,
   permissionForModeratorAction,
@@ -61,6 +65,7 @@ import {
   ShieldCheck,
   Globe,
   Users,
+  Film,
 } from "lucide-react";
 import {
   siteFeatures,
@@ -143,6 +148,7 @@ const tabs = [
   ["Permissions", ShieldCheck],
   ["Deployments", Activity],
   ["Game Infrastructure", Activity],
+  ["Entertainment", Film],
 ] as const;
 type Tab = (typeof tabs)[number][0];
 const time = new Intl.DateTimeFormat("en-US", {
@@ -590,6 +596,7 @@ export default function ModerationPage() {
                     "Permissions",
                     "Deployments",
                     "Game Infrastructure",
+                    "Entertainment",
                   ].includes(name)
                 )
                   return false;
@@ -631,59 +638,64 @@ export default function ModerationPage() {
           <section className={styles.section} aria-label={tab}>
             <div className={styles.row}>
               <h2>{tab}</h2>
-              {tab !== "Purge Chat" &&
-                tab !== "Emergency" &&
-                tab !== "Site" &&
-                tab !== "Relationships" &&
-                tab !== "Rooms" &&
-                tab !== "Audit Logs" &&
-                tab !== "Cases" &&
-                tab !== "Permissions" &&
-                tab !== "Deployments" &&
-                tab !== "Game Infrastructure" && (
-                  <div className={styles.actions}>
-                    <input
-                      aria-label={`Search ${tab.toLowerCase()}`}
-                      placeholder={`Search ${tab.toLowerCase()}…`}
-                      value={query}
-                      onChange={(e) => setQuery(e.target.value)}
-                    />
-                    {tab === "Messages" && (
-                      <select
-                        aria-label="Message status"
-                        value={filter}
-                        onChange={(e) => setFilter(e.target.value)}
-                      >
-                        <option value="all">All messages</option>
-                        <option value="visible">Visible</option>
-                        <option value="hidden">Hidden</option>
-                        <option value="announcements">Announcements</option>
-                      </select>
-                    )}
-                    {tab === "Reports" && (
-                      <select
-                        aria-label="Report status"
-                        value={filter}
-                        onChange={(e) => setFilter(e.target.value)}
-                      >
-                        <option value="all">All reports</option>
-                        <option value="0">Open</option>
-                        <option value="1">Resolved</option>
-                        <option value="2">Dismissed</option>
-                      </select>
-                    )}
-                    {tab === "Players" && (
-                      <select
-                        aria-label="Player status"
-                        value={filter}
-                        onChange={(e) => setFilter(e.target.value)}
-                      >
-                        <option value="all">All recent players</option>
-                        <option value="restricted">Restricted</option>
-                      </select>
-                    )}
-                  </div>
-                )}
+              {!(
+                [
+                  "Purge Chat",
+                  "Emergency",
+                  "Site",
+                  "Relationships",
+                  "Rooms",
+                  "Audit Logs",
+                  "Cases",
+                  "Permissions",
+                  "Deployments",
+                  "Game Infrastructure",
+                  "Entertainment",
+                ] as string[]
+              ).includes(tab) && (
+                <div className={styles.actions}>
+                  <input
+                    aria-label={`Search ${tab.toLowerCase()}`}
+                    placeholder={`Search ${tab.toLowerCase()}…`}
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                  />
+                  {tab === "Messages" && (
+                    <select
+                      aria-label="Message status"
+                      value={filter}
+                      onChange={(e) => setFilter(e.target.value)}
+                    >
+                      <option value="all">All messages</option>
+                      <option value="visible">Visible</option>
+                      <option value="hidden">Hidden</option>
+                      <option value="announcements">Announcements</option>
+                    </select>
+                  )}
+                  {tab === "Reports" && (
+                    <select
+                      aria-label="Report status"
+                      value={filter}
+                      onChange={(e) => setFilter(e.target.value)}
+                    >
+                      <option value="all">All reports</option>
+                      <option value="0">Open</option>
+                      <option value="1">Resolved</option>
+                      <option value="2">Dismissed</option>
+                    </select>
+                  )}
+                  {tab === "Players" && (
+                    <select
+                      aria-label="Player status"
+                      value={filter}
+                      onChange={(e) => setFilter(e.target.value)}
+                    >
+                      <option value="all">All recent players</option>
+                      <option value="restricted">Restricted</option>
+                    </select>
+                  )}
+                </div>
+              )}
             </div>
             {tab === "Messages" && (
               <>
@@ -1524,6 +1536,10 @@ export default function ModerationPage() {
             {tab === "Game Infrastructure" &&
               overview.viewerRole !== "community_moderator" && (
                 <GameInfrastructureWorkspace moderatorKey={key} />
+              )}
+            {tab === "Entertainment" &&
+              overview.viewerRole !== "community_moderator" && (
+                <EntertainmentWorkspace adminKey={key} />
               )}
             {tab === "Activity" && (
               <>

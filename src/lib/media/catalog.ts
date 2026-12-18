@@ -3,6 +3,7 @@ import classicFilms from "./classic-films.json";
 export type MediaSource = {
   kind: "mp4" | "webm" | "hls" | "embed";
   url: string;
+  label?: string;
 };
 export type MediaVideo = {
   runtime: number;
@@ -75,6 +76,12 @@ export const initialCatalog: MediaEntry[] = [
       sources: [
         {
           kind: "webm",
+          label: "240p · Faster start",
+          url: "https://upload.wikimedia.org/wikipedia/commons/transcoded/e/ee/The_General_%281926%29.webm/The_General_%281926%29.webm.240p.vp9.webm",
+        },
+        {
+          kind: "webm",
+          label: "480p · Higher quality",
           url: "https://upload.wikimedia.org/wikipedia/commons/transcoded/e/ee/The_General_%281926%29.webm/The_General_%281926%29.webm.480p.vp9.webm",
         },
       ],
@@ -179,7 +186,8 @@ function video(value: unknown): value is MediaVideo {
       if (
         !record(source) ||
         !secureUrl(source.url) ||
-        typeof source.url !== "string"
+        typeof source.url !== "string" ||
+        (source.label !== undefined && !text(source.label, 30))
       )
         return false;
       if (["mp4", "webm", "hls"].includes(String(source.kind))) return true;

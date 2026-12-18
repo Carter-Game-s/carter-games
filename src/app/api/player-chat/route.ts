@@ -87,6 +87,11 @@ import {
 } from "@/lib/player-chat/rooms";
 import { agreementVersion } from "@/lib/player-chat/rules";
 import {
+  readEntertainmentPreferences,
+  saveEntertainmentPreferences,
+  validEntertainmentPreferences,
+} from "@/lib/media/preferences";
+import {
   connectPreloaderAdmin,
   controlPreloader,
   preloaderAdminProgress,
@@ -659,6 +664,30 @@ export async function POST(request: Request) {
     const user = authenticatedPlayer(request);
     if (user && user.ban > Date.now())
       return json({ error: "You are banned from Global Chat." }, 403);
+    if (data.op === "media-preferences") {
+      if (data.action === "get" && !user) return json({ authenticated: false });
+      if (!user || user.ban > Date.now())
+        return json(
+          { error: "Sign in to sync entertainment preferences." },
+          401,
+        );
+      if (!allowRequest(`media-preferences:${user.id}`, 60))
+        return json({ error: "Slow down." }, 429);
+      if (data.action === "get")
+        return json({
+          authenticated: true,
+          preferences: readEntertainmentPreferences(user.id),
+        });
+      if (data.action === "save") {
+        if (!allowRequest(`media-preferences-write:${user.id}`, 30))
+          return json({ error: "Slow down." }, 429);
+        if (!validEntertainmentPreferences(data.preferences))
+          return json({ error: "Invalid entertainment preferences." }, 400);
+        saveEntertainmentPreferences(user.id, data.preferences);
+        return json({ saved: true });
+      }
+      return json({ error: "Unknown entertainment preference action." }, 400);
+    }
     if (data.op === "session") {
       if (data.version !== agreementVersion)
         return json({ error: "Accept the player agreement to use chat." }, 403);

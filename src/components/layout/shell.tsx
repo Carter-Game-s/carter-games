@@ -78,8 +78,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
         <main>{children}</main>
         <footer>
           <span>
-            GetMoreMath2.0 · Game progress and preferences are saved on this
-            device.
+            GetMoreMath2.0 · Game progress stays on this device. Entertainment
+            preferences sync when signed in.
           </span>
         </footer>
         {accepted && <ChatLauncher />}

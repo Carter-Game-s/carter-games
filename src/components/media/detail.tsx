@@ -87,7 +87,7 @@ function Video({
           >
             {video.sources.map((item, i) => (
               <option value={i} key={i}>
-                {i + 1} · {item.kind.toUpperCase()}
+                {item.label ?? `${i + 1} · ${item.kind.toUpperCase()}`}
               </option>
             ))}
           </select>
@@ -206,6 +206,28 @@ function Video({
   );
 }
 
+function safeBackdrop(value: string) {
+  if (
+    value.startsWith("/media/") &&
+    !value.includes("..") &&
+    /^\/media\/[A-Za-z0-9._/-]+$/.test(value)
+  )
+    return `url("${value}")`;
+  try {
+    const url = new URL(value);
+    if (
+      url.protocol === "https:" &&
+      !url.username &&
+      !url.password &&
+      !url.port
+    )
+      return `url("${url.href}")`;
+  } catch {
+    // Omit invalid catalog artwork and keep the neutral surface.
+  }
+  return "none";
+}
+
 export function MediaDetail({
   entry,
   requestedSeason,
@@ -251,70 +273,85 @@ export function MediaDetail({
   const favorite = favorites.includes(entry.id);
   const listed = watchlist.includes(entry.id);
   return (
-    <>
-      <h1>{entry.title}</h1>
-      <p className="muted">
-        {date} · {entry.genres.join(" · ")} · {Math.round(video.runtime / 60)}{" "}
-        min
-      </p>
-      <p>{entry.description}</p>
-      <div className="feature-actions">
-        <button
-          aria-pressed={favorite}
-          onClick={() =>
-            setFavorites(
-              favorite
-                ? favorites.filter((id) => id !== entry.id)
-                : [...favorites, entry.id],
-            )
-          }
-        >
-          {favorite ? "Remove from favorites" : "Add to favorites"}
-        </button>
-        <button
-          aria-pressed={listed}
-          onClick={() =>
-            setWatchlist(
-              listed
-                ? watchlist.filter((id) => id !== entry.id)
-                : [...watchlist, entry.id],
-            )
-          }
-        >
-          {listed ? "Remove from watchlist" : "Add to watchlist"}
-        </button>
-      </div>
+    <section className={styles.localDetail}>
+      <header
+        className={styles.localHeader}
+        style={{
+          backgroundImage: `linear-gradient(90deg,#090a0d 0%,rgba(9,10,13,.83) 54%,rgba(9,10,13,.3) 100%),linear-gradient(0deg,#090a0d 0%,transparent 65%),${safeBackdrop(entry.poster)}`,
+        }}
+      >
+        <span className={styles.eyebrow}>
+          RIGHTS-REVIEWED {entry.kind === "show" ? "SERIES" : "FILM"}
+        </span>
+        <h1>{entry.title}</h1>
+        <p className={styles.localMeta}>
+          {date} · {entry.genres.join(" · ")} · {Math.round(video.runtime / 60)}{" "}
+          min
+        </p>
+        <p className={styles.localSynopsis}>{entry.description}</p>
+        <div className={styles.heroActions}>
+          <button
+            className={styles.secondaryAction}
+            aria-pressed={favorite}
+            onClick={() =>
+              setFavorites(
+                favorite
+                  ? favorites.filter((id) => id !== entry.id)
+                  : [...favorites, entry.id],
+              )
+            }
+          >
+            {favorite ? "Remove from favorites" : "Add to favorites"}
+          </button>
+          <button
+            className={styles.secondaryAction}
+            aria-pressed={listed}
+            onClick={() =>
+              setWatchlist(
+                listed
+                  ? watchlist.filter((id) => id !== entry.id)
+                  : [...watchlist, entry.id],
+              )
+            }
+          >
+            {listed ? "Remove from watchlist" : "Add to watchlist"}
+          </button>
+        </div>
+      </header>
       {entry.kind === "show" && season && (
-        <div className={styles.filters}>
-          <label>
-            Season{" "}
-            <select
-              value={seasonIndex}
-              onChange={(event) => {
-                setSeason(Number(event.target.value));
-                setEpisode(0);
-              }}
-            >
-              {entry.seasons.map((item, i) => (
-                <option key={item.number} value={i}>
-                  Season {item.number}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Episode{" "}
-            <select
-              value={episodeIndex}
-              onChange={(event) => setEpisode(Number(event.target.value))}
-            >
-              {season.episodes.map((item, i) => (
-                <option key={item.number} value={i}>
-                  {item.number} · {item.title}
-                </option>
-              ))}
-            </select>
-          </label>
+        <div className={styles.episodeSection}>
+          <div className={styles.filters}>
+            <label>
+              Season{" "}
+              <select
+                value={seasonIndex}
+                onChange={(event) => {
+                  setSeason(Number(event.target.value));
+                  setEpisode(0);
+                }}
+              >
+                {entry.seasons.map((item, i) => (
+                  <option key={item.number} value={i}>
+                    Season {item.number}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Episode{" "}
+              <select
+                value={episodeIndex}
+                onChange={(event) => setEpisode(Number(event.target.value))}
+              >
+                {season.episodes.map((item, i) => (
+                  <option key={item.number} value={i}>
+                    {item.number} · {item.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <h2>{episode?.title ?? "Episodes"}</h2>
         </div>
       )}
       <Video
@@ -323,12 +360,12 @@ export function MediaDetail({
         title={episode?.title ?? entry.title}
         video={video}
       />
-      <p className="muted">
+      <p className={styles.localRights}>
         {entry.rights}{" "}
         <a className={styles.source} href={entry.reference}>
           Source and rights
         </a>
       </p>
-    </>
+    </section>
   );
 }

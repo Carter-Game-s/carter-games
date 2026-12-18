@@ -126,6 +126,11 @@ export function db() {
       text TEXT NOT NULL, created INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS player_labels(user TEXT PRIMARY KEY, label TEXT NOT NULL,
       updated INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS entertainment_preferences (
+      user TEXT PRIMARY KEY, watchlist TEXT NOT NULL DEFAULT '[]', history TEXT NOT NULL DEFAULT '[]',
+      watched_episodes TEXT NOT NULL DEFAULT '[]', progress TEXT NOT NULL DEFAULT '{}', updated INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS entertainment_admin_config (
+      key TEXT PRIMARY KEY, value TEXT NOT NULL, actor TEXT NOT NULL, updated INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS player_labels_lookup ON player_labels(label COLLATE NOCASE,user);
     CREATE INDEX IF NOT EXISTS players_recent_lookup ON players(seen DESC,id DESC);
     CREATE TABLE IF NOT EXISTS site_policy(key TEXT PRIMARY KEY, text TEXT NOT NULL DEFAULT '',
