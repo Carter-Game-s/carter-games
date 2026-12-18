@@ -1,7 +1,7 @@
 "use client";
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Check, Play, Plus } from "lucide-react";
 import { useStorage } from "@/lib/storage/use-storage";
 import styles from "./media.module.css";
@@ -129,7 +129,8 @@ export function TmdbDetail({
   initial: Title;
 }) {
   const detail = initial;
-  const [playing, setPlaying] = useState<string | null>(null);
+  const [playing, setPlaying] = useState<{ path: string; label: string } | null>(null);
+  const theater = useRef<HTMLDialogElement>(null);
   const [season, setSeason] = useState(1);
   const [episodeData, setEpisodeData] = useState<EpisodeData | null>(null);
   const [episodeError, setEpisodeError] = useState("");
@@ -219,25 +220,17 @@ export function TmdbDetail({
     detail.images?.logos?.find((item) => !item.iso_639_1);
   function playback(path: string, label: string) {
     return (
-      <div>
-        <button
-          type="button"
-          className={styles.primaryAction}
-          aria-expanded={playing === path}
-          onClick={() => setPlaying(playing === path ? null : path)}
-        >
-          {playing === path ? "Close player" : "Play on VidLink"}
-        </button>
-        {playing === path && (
-          <iframe
-            title={label}
-            src={`https://vidlink.pro/${path}`}
-            allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
-            allowFullScreen
-            style={{ display: "block", width: "100%", aspectRatio: "16/9", border: 0 }}
-          />
-        )}
-      </div>
+      <button
+        type="button"
+        className={styles.primaryAction}
+        aria-haspopup="dialog"
+        onClick={() => {
+          setPlaying({ path, label });
+          theater.current?.showModal();
+        }}
+      >
+        <Play size={16} fill="currentColor" /> Play {kind === "tv" ? "episode" : "movie"}
+      </button>
     );
   }
 
@@ -249,6 +242,41 @@ export function TmdbDetail({
     );
   return (
     <main className={styles.entertainment}>
+      <dialog
+        ref={theater}
+        className="watchTheater"
+        aria-label={playing?.label ?? "Video player"}
+        onClose={() => setPlaying(null)}
+      >
+        <header className="watchBar">
+          <div><small>CARTER GAMES / VIDLINK</small><h2>{playing?.label}</h2></div>
+          <button type="button" onClick={() => theater.current?.close()}>Close</button>
+        </header>
+        {playing && (
+          <iframe
+            title={playing.label}
+            src={`https://vidlink.pro/${playing.path}`}
+            allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
+            allowFullScreen
+          />
+        )}
+      </dialog>
+      <style jsx>{`
+        .watchTheater {
+          position: fixed; inset: 0; margin: auto; padding: 0;
+          width: min(94vw, 1280px); max-height: 96dvh;
+          color: #faf8f5; background: #0e0f11;
+          border: 1px solid #393a40; border-radius: 14px;
+          box-shadow: 0 24px 96px #000b;
+        }
+        .watchTheater::backdrop { background: rgb(5 6 8 / 95%); }
+        .watchBar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 12px 18px; }
+        .watchBar small { font: 700 10px/1.2 system-ui; letter-spacing: .14em; color: #efa98b; }
+        .watchBar h2 { margin: 3px 0 0; font-size: clamp(1rem, 2vw, 1.35rem); line-height: 1.2; }
+        .watchBar button { background: #24262b; border: 1px solid #474950; color: white; padding: 7px 13px; border-radius: 7px; cursor: pointer; }
+        .watchTheater iframe { display: block; width: 100%; aspect-ratio: 16/9; max-height: 76dvh; border: 0; background: black; }
+        @media (max-width: 600px) { .watchTheater { width: 100vw; max-width: 100vw; border-radius: 0; } }
+      `}</style>
       <nav className={styles.nav} aria-label="Entertainment navigation">
         <Link className={styles.brand} href="/movies">
           CARTER <span>ENTERTAINMENT</span>
