@@ -233,7 +233,6 @@ export function TmdbDetail({
             title={label}
             src={`https://vidlink.pro/${path}`}
             allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
-            sandbox="allow-scripts allow-same-origin allow-presentation"
             allowFullScreen
             style={{ display: "block", width: "100%", aspectRatio: "16/9", border: 0 }}
           />
