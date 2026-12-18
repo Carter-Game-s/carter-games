@@ -174,7 +174,7 @@ export function TmdbDetail({
     title.trim().toLocaleLowerCase("en-US") === "south park" &&
     detail.first_air_date?.startsWith("1997");
   const country =
-    typeof navigator === "undefined"
+    typeof navigator === "undefined" || typeof navigator.language !== "string"
       ? "US"
       : (navigator.language.split("-")[1] || "US").toUpperCase();
   const providers =
