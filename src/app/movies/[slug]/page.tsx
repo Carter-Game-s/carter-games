@@ -93,7 +93,7 @@ export async function generateMetadata({
     let title = approved.title;
     let description =
       approved.description ||
-      "Browse movie and television details.";
+      "Browse legal viewing options and entertainment details.";
     let poster = approved.poster ?? undefined;
     if (tmdbConfigured()) {
       try {

@@ -150,31 +150,6 @@ export async function getPopularMovieCandidates(limit = 60) {
     .slice(0, safeLimit);
 }
 
-/** Fetch a bounded, deduplicated set of popular metadata for either media type. */
-export async function getPopularCandidates(kind: "movie" | "tv", limit = 200) {
-  const safeLimit = Number.isFinite(limit)
-    ? Math.max(1, Math.min(200, Math.floor(limit)))
-    : 200;
-  const pageCount = Math.ceil(safeLimit / 20);
-  const seen = new Set<number>();
-  const result: TmdbTitle[] = [];
-  for (let start = 1; start <= pageCount; start += 5) {
-    const pages = await Promise.all(
-      Array.from({ length: Math.min(5, pageCount - start + 1) }, (_, offset) =>
-        titles(`/${kind}/popular`, { page: String(start + offset) }),
-      ),
-    );
-    for (const page of pages) {
-      for (const title of page.results) {
-        if (title.kind !== kind || seen.has(title.id)) continue;
-        seen.add(title.id);
-        result.push(title);
-      }
-    }
-  }
-  return result.slice(0, safeLimit);
-}
-
 export async function findOriginalSouthPark() {
   const result = await tmdb<ListResponse>("/search/tv", {
     query: "South Park",
@@ -259,7 +234,7 @@ export async function getTitleDetails(kind: "movie" | "tv", id: number) {
   const result = await tmdb<TmdbRecord>(`/${kind}/${id}`, {
     language: "en-US",
     append_to_response:
-      "credits,videos,recommendations,similar,images,content_ratings,release_dates,external_ids",
+      "credits,videos,recommendations,similar,watch/providers,images,content_ratings,release_dates,external_ids",
     include_image_language: "en,null",
   });
   if (result.adult === true)
