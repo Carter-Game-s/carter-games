@@ -4,6 +4,9 @@ import { createHash } from "node:crypto";
 import { db } from "@/lib/player-chat/server";
 import {
   approvedImportedTitles,
+  countImportedTitles,
+  listImportedTitles,
+  reviewAllPendingTitles,
   getApprovedHomeCollections,
   isImportedTitleApproved,
   queueImportedTitles,
@@ -246,4 +249,35 @@ it("fetches three popular pages, preserves prior decisions, and matches only the
     ),
   );
   expect(season.status).toBe(200);
+});
+
+it("searches the entire import queue and approves all matching pages only", () => {
+  const movies = Array.from({ length: 125 }, (_, i) => makeTitle(800000 + i, "movie", "Match " + i));
+  queueImportedTitles([...movies, makeTitle(900000, "tv", "Other series")]);
+  reviewImportedTitles(["tmdb:movie:800000"], "rejected", "moderator");
+  expect(countImportedTitles("pending", "match")).toBe(124);
+  expect(listImportedTitles("pending", 60, 60, "Match")).toHaveLength(60);
+  expect(reviewAllPendingTitles("Match", 125, "moderator")).toEqual({ changed: 0, conflict: true });
+  expect(reviewAllPendingTitles("Match", 124, "moderator")).toEqual({ changed: 124, conflict: false });
+  expect(countImportedTitles("approved", "Match")).toBe(124);
+  expect(countImportedTitles("pending")).toBe(1);
+  expect(countImportedTitles("rejected")).toBe(1);
+});
+
+it("searches upstream titles and imports an exact missing TMDB ID", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request) => {
+    const url = new URL(input.toString());
+    if (url.pathname === "/3/search/movie") return Response.json({ results: [{ id: 800001, title: "Missing Film" }], page: 1, total_pages: 1 });
+    if (url.pathname === "/3/movie/800001") return Response.json({ id: 800001, title: "Missing Film", genres: [{ id: 35 }] });
+    return new Response(null, { status: 404 });
+  }));
+  const results = await adminGet(request("/api/media/admin/imports?action=search-tmdb&q=Missing&kind=movie"));
+  expect(results.status).toBe(200);
+  expect((await results.json()).results[0]).toMatchObject({ id: 800001, importStatus: null });
+  const imported = await adminPost(request("/api/media/admin/imports", "POST", { action: "import-title", id: "tmdb:movie:800001" }));
+  expect(imported.status).toBe(200);
+  expect(await imported.json()).toMatchObject({ queued: 1, status: "pending" });
+  expect(isImportedTitleApproved("movie", 800001)).toBe(false);
+  const repeat = await adminPost(request("/api/media/admin/imports", "POST", { action: "import-title", id: "tmdb:movie:800001" }));
+  expect(await repeat.json()).toMatchObject({ queued: 0, status: "pending" });
 });
