@@ -74,7 +74,7 @@ function Rail({
         </div>
       </div>
       <div className={styles.rail} ref={rail}>
-        {items.map((item) => {
+        {items.slice(0, 40).map((item) => {
           const id = `tmdb:${item.kind}:${item.id}`;
           return (
             <article

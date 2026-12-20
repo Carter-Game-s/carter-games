@@ -5,6 +5,7 @@ import { allowRequest, sameOrigin } from "@/lib/proxy/security";
 import {
   findOriginalSouthPark,
   getPopularMovieCandidates,
+  getPopularCandidates,
   tmdbConfigured,
 } from "@/lib/media/tmdb";
 import {
@@ -36,7 +37,10 @@ export async function GET(request: Request) {
     return response({ error: "Invalid import status." }, 400);
   const status =
     rawStatus === "all" ? undefined : (rawStatus as ImportedTitle["status"]);
-  return response({ titles: listImportedTitles(status, 200) });
+  const requestedPage = Number(new URL(request.url).searchParams.get("page") ?? "1");
+  const page = Number.isFinite(requestedPage) ? Math.max(1, Math.min(1000, Math.floor(requestedPage))) : 1;
+  const rows = listImportedTitles(status, 61, (page - 1) * 60);
+  return response({ titles: rows.slice(0, 60), page, hasMore: rows.length > 60 });
 }
 
 export async function POST(request: Request) {
@@ -67,6 +71,7 @@ export async function POST(request: Request) {
   try {
     if (
       input.action === "fetch-popular" ||
+      input.action === "fetch-popular-all" ||
       input.action === "fetch-south-park"
     ) {
       if (!tmdbConfigured())
@@ -77,7 +82,12 @@ export async function POST(request: Request) {
       const titles =
         input.action === "fetch-popular"
           ? await getPopularMovieCandidates(60)
-          : [await findOriginalSouthPark()].filter((item) => item !== null);
+          : input.action === "fetch-popular-all"
+            ? (await Promise.all([
+                getPopularCandidates("movie", 200),
+                getPopularCandidates("tv", 200),
+              ])).flat()
+            : [await findOriginalSouthPark()].filter((item) => item !== null);
       if (input.action === "fetch-south-park" && titles.length === 0)
         return response(
           {
@@ -94,12 +104,12 @@ export async function POST(request: Request) {
         )
         .run(
           actor,
-          input.action === "fetch-popular"
+          input.action !== "fetch-south-park"
             ? "entertainment-popular-imported"
             : "entertainment-south-park-imported",
           "entertainment-imports",
-          input.action === "fetch-popular"
-            ? "Fetched TMDB popular movies"
+          input.action !== "fetch-south-park"
+            ? "Fetched TMDB popular movie and/or TV metadata"
             : "Matched original South Park TV series by title and 1997 first-air year",
           now,
           JSON.stringify(result),

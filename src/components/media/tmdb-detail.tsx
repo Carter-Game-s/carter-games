@@ -1,11 +1,10 @@
 "use client";
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowLeft, Check, Play, Plus } from "lucide-react";
 import { useStorage } from "@/lib/storage/use-storage";
 import styles from "./media.module.css";
-import { officialEpisodes } from "@/lib/media/official-episodes";
 
 export type Title = {
   id: number;
@@ -51,19 +50,6 @@ export type Title = {
       poster_path?: string | null;
     }[];
   };
-  "watch/providers"?: {
-    results?: Record<
-      string,
-      {
-        link?: string;
-        flatrate?: Provider[];
-        rent?: Provider[];
-        buy?: Provider[];
-        free?: Provider[];
-        ads?: Provider[];
-      }
-    >;
-  };
   content_ratings?: { results?: { iso_3166_1: string; rating: string }[] };
   release_dates?: {
     results?: {
@@ -79,11 +65,6 @@ export type Title = {
     poster_path?: string | null;
   }[];
   images?: { logos?: { file_path: string; iso_639_1?: string | null }[] };
-};
-type Provider = {
-  provider_id: number;
-  provider_name: string;
-  logo_path?: string | null;
 };
 type EpisodeData = {
   episodes?: {
@@ -103,22 +84,6 @@ const image = (path: string, width: string) =>
   /^\/[A-Za-z0-9_./-]{1,250}$/.test(path)
     ? `https://image.tmdb.org/t/p/${width}${path}`
     : "";
-function safeProviderGuide(value?: string) {
-  if (!value) return null;
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" &&
-      !url.username &&
-      !url.password &&
-      !url.port &&
-      ["www.themoviedb.org", "themoviedb.org"].includes(url.hostname)
-      ? url.href
-      : null;
-  } catch {
-    return null;
-  }
-}
-
 export function TmdbDetail({
   kind,
   id,
@@ -129,29 +94,6 @@ export function TmdbDetail({
   initial: Title;
 }) {
   const detail = initial;
-  const [playing, setPlaying] = useState<{ path: string; label: string } | null>(null);
-  const stage = useRef<HTMLDivElement>(null);
-  const [expanded, setExpanded] = useState(false);
-  useEffect(() => {
-    const sync = () => setExpanded(document.fullscreenElement === stage.current && !!stage.current);
-    document.addEventListener("fullscreenchange", sync);
-    return () => document.removeEventListener("fullscreenchange", sync);
-  }, []);
-  async function toggleFullscreen() {
-    if (expanded) {
-      if (document.fullscreenElement === stage.current && document.fullscreenElement)
-        await document.exitFullscreen();
-      setExpanded(false);
-      return;
-    }
-    setExpanded(true);
-    try {
-      await stage.current?.requestFullscreen?.();
-    } catch {
-      // Keep the viewport-sized stage when native fullscreen is unavailable.
-    }
-  }
-  const theater = useRef<HTMLDialogElement>(null);
   const [season, setSeason] = useState(1);
   const [episodeData, setEpisodeData] = useState<EpisodeData | null>(null);
   const [episodeError, setEpisodeError] = useState("");
@@ -192,29 +134,10 @@ export function TmdbDetail({
     return () => controller.abort();
   }, [detail, id, kind, season]);
   const title = detail.title ?? detail.name ?? "Untitled";
-  const isOriginalSouthPark =
-    kind === "tv" &&
-    title.trim().toLocaleLowerCase("en-US") === "south park" &&
-    detail.first_air_date?.startsWith("1997");
   const country =
     typeof navigator === "undefined" || typeof navigator.language !== "string"
       ? "US"
       : (navigator.language.split("-")[1] || "US").toUpperCase();
-  const providers =
-    detail["watch/providers"]?.results?.[country] ??
-    detail["watch/providers"]?.results?.US;
-  const providerGuide = safeProviderGuide(providers?.link);
-  const available = [
-    ...(providers?.flatrate ?? []),
-    ...(providers?.free ?? []),
-    ...(providers?.ads ?? []),
-    ...(providers?.rent ?? []),
-    ...(providers?.buy ?? []),
-  ].filter(
-    (provider, index, list) =>
-      list.findIndex((other) => other.provider_id === provider.provider_id) ===
-      index,
-  );
   const videos = (detail.videos?.results ?? []).filter(
     (video) =>
       video.site === "YouTube" &&
@@ -239,22 +162,6 @@ export function TmdbDetail({
   const logo =
     detail.images?.logos?.find((item) => item.iso_639_1 === "en") ??
     detail.images?.logos?.find((item) => !item.iso_639_1);
-  function playback(path: string, label: string) {
-    return (
-      <button
-        type="button"
-        className={styles.primaryAction}
-        aria-haspopup="dialog"
-        onClick={() => {
-          setPlaying({ path, label });
-          theater.current?.showModal();
-        }}
-      >
-        <Play size={16} fill="currentColor" /> Play {kind === "tv" ? "episode" : "movie"}
-      </button>
-    );
-  }
-
   const toggleWatchlist = () =>
     setWatchlist(
       watchlist.includes(key)
@@ -263,62 +170,6 @@ export function TmdbDetail({
     );
   return (
     <main className={styles.entertainment}>
-      <dialog
-        ref={theater}
-        className="watchTheater"
-        aria-label={playing?.label ?? "Video player"}
-        onClose={() => { setExpanded(false); setPlaying(null); }}
-      >
-        <header className="watchBar">
-          <button type="button" aria-label="Back to title" onClick={() => theater.current?.close()}>
-            <ArrowLeft size={20} aria-hidden="true" />
-          </button>
-          <div>
-            <h2>{playing?.label}</h2>
-            <small>{[(detail.release_date || detail.first_air_date || "").slice(0, 4), "VidLink"].filter(Boolean).join(" · ")}</small>
-          </div>
-        </header>
-        <div ref={stage} className={`watchStage ${expanded ? "expanded" : ""}`}>
-          <button className="expandButton" type="button" aria-pressed={expanded} onClick={toggleFullscreen}>
-            {expanded ? "Exit fullscreen" : "Fullscreen"}
-          </button>
-        {playing && (
-          <iframe
-            title={playing.label}
-            src={`https://vidlink.pro/${playing.path}`}
-            allow="autoplay; picture-in-picture; encrypted-media; fullscreen 'none'"
-          />
-        )}
-        </div>
-      </dialog>
-      <style jsx>{`
-        .watchTheater {
-          position: fixed; inset: 0; margin: 0; padding: 0; box-sizing: border-box;
-          width: 100%; height: 100%; height: 100dvh; max-width: none; max-height: none;
-          color: #f6f4ef; background: #08090b; border: 0; overflow: hidden;
-        }
-        .watchTheater[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
-        .watchTheater::backdrop { background: black; }
-        .watchBar {
-          display: flex; align-items: center; gap: 12px;
-          padding: max(8px, env(safe-area-inset-top)) 16px 8px max(16px, env(safe-area-inset-left));
-          border-bottom: 1px solid #2b2c2f;
-        }
-        .watchBar button {
-          display: grid; place-items: center; flex: none; width: 44px; height: 44px;
-          background: #202126; color: inherit; border: 0; border-radius: 50%; cursor: pointer;
-        }
-        .watchBar h2 { font-size: clamp(1rem, 2vw, 1.3rem); margin: 0; line-height: 1.25; }
-        .watchBar small { color: #c8ad9e; }
-        .watchStage { position: relative; min-height: 0; background: black; }
-        .watchStage.expanded { position: fixed; inset: 0; z-index: 1; }
-        .expandButton {
-          position: absolute; z-index: 1; top: max(8px, env(safe-area-inset-top));
-          right: max(8px, env(safe-area-inset-right)); padding: 8px 12px;
-          color: white; background: #202126e6; border: 0; border-radius: 8px; cursor: pointer;
-        }
-        .watchTheater iframe { display: block; height: 100%; width: 100%; border: 0; background: black; }
-      `}</style>
       <nav className={styles.nav} aria-label="Entertainment navigation">
         <Link className={styles.brand} href="/movies">
           CARTER <span>ENTERTAINMENT</span>
@@ -426,58 +277,6 @@ export function TmdbDetail({
         )}
       </div>
       <div className={`${styles.content} ${styles.detailContent}`}>
-        {kind === "movie" && playback(`movie/${id}`, title)}
-        <section className={styles.providerSection}>
-          <div>
-            <span className={styles.eyebrow}>LEGAL VIEWING OPTIONS</span>
-            <h2>Where to watch</h2>
-          </div>
-          <p className={styles.note}>
-            Metadata and episode listings are not playback sources. Watch
-            through an official service listed for your region.
-          </p>
-          {providerGuide && available.length ? (
-            <>
-              <div className={styles.providerList}>
-                {available.map((provider) => (
-                  <a
-                    href={providerGuide}
-                    target="_blank"
-                    rel="noreferrer"
-                    key={provider.provider_id}
-                    title={`View ${provider.provider_name} options`}
-                  >
-                    {provider.logo_path && image(provider.logo_path, "w92") ? (
-                      <Image
-                        src={image(provider.logo_path, "w92")}
-                        alt=""
-                        width={42}
-                        height={42}
-                        unoptimized
-                      />
-                    ) : (
-                      provider.provider_name
-                    )}
-                    <span>{provider.provider_name}</span>
-                  </a>
-                ))}
-              </div>
-              <a
-                className={styles.providerLink}
-                href={providerGuide}
-                target="_blank"
-                rel="noreferrer"
-              >
-                See current options at the provider guide ↗
-              </a>
-            </>
-          ) : (
-            <p className={styles.note}>
-              No provider listing was returned for {country}. Availability
-              changes by region; check official services directly.
-            </p>
-          )}
-        </section>
         {kind === "tv" && (
           <section className={styles.episodeSection}>
             <div className={styles.railHeading}>
@@ -529,10 +328,6 @@ export function TmdbDetail({
                         {episode.air_date ? ` · ${episode.air_date}` : ""}
                       </span>
                       <h3>{episode.name}</h3>
-                      {playback(
-                        `tv/${id}/${season}/${episode.episode_number}`,
-                        `${title} · S${season} E${episode.episode_number} · ${episode.name}`,
-                      )}
                       <p>
                         {episode.overview || "Episode synopsis unavailable."}
                       </p>
@@ -563,32 +358,6 @@ export function TmdbDetail({
                   </article>
                 );
               })}
-            </div>
-          </section>
-        )}
-        {isOriginalSouthPark && (
-          <section className={styles.official}>
-            <h2>Official South Park viewing links</h2>
-            <p>
-              Availability, login, and age restrictions are set by South Park
-              Studios.
-            </p>
-            <div className={styles.officialGrid}>
-              {officialEpisodes.map((item) => (
-                <a
-                  key={item.path}
-                  href={`https://southpark.cc.com/episodes/${item.path}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  <span>
-                    TV-MA · Season {item.season} · Episode {item.episode}
-                  </span>
-                  <strong>{item.title}</strong>
-                  <small>{item.description}</small>
-                  <u>Watch at South Park Studios ↗</u>
-                </a>
-              ))}
             </div>
           </section>
         )}
