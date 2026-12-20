@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import {
   normalizeTitle,
+  getPopularCandidates,
   searchTitles,
   getTitleDetails,
 } from "@/lib/media/tmdb";
@@ -81,4 +82,28 @@ it("maps upstream detail failures to a server-side error without exposing creden
   await expect(getTitleDetails("movie", 5)).rejects.toThrow(
     "TMDB_UPSTREAM_403",
   );
+});
+
+it("fetches popular movies and TV separately, deduplicates and excludes adult entries", async () => {
+  vi.stubEnv("TMDB_API_READ_ACCESS_TOKEN", "server-only-test-token");
+  const fetchMock = vi.fn(async (input: string | URL | Request) => {
+    const url = new URL(input.toString());
+    const tv = url.pathname === "/3/tv/popular";
+    const page = Number(url.searchParams.get("page"));
+    return Response.json({ page, total_pages: 10, results: [
+      { id: 10, ...(tv ? { name: "Series" } : { title: "Film" }) },
+      { id: 100 + page, ...(tv ? { name: "Series " + page } : { title: "Film " + page }) },
+      { id: 900 + page, adult: true, title: "Excluded" },
+    ] });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  const [movies, shows] = await Promise.all([
+    getPopularCandidates("movie", 200),
+    getPopularCandidates("tv", 200),
+  ]);
+  expect(fetchMock).toHaveBeenCalledTimes(20);
+  expect(movies).toHaveLength(11);
+  expect(shows).toHaveLength(11);
+  expect(movies.every((item) => item.kind === "movie")).toBe(true);
+  expect(shows.every((item) => item.kind === "tv")).toBe(true);
 });
