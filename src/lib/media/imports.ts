@@ -154,13 +154,6 @@ export function listImportedTitles(
   return rows.map(fromRow);
 }
 
-export function excludeImportedTitles(titles: TmdbTitle[]) {
-  const existing = db().prepare(
-    "SELECT 1 FROM entertainment_imports WHERE media_type=? AND tmdb_id=?",
-  );
-  return titles.filter((item) => !existing.get(item.kind, item.id));
-}
-
 export function isImportedTitleApproved(kind: "movie" | "tv", id: number) {
   return !!db()
     .prepare(
@@ -315,7 +308,7 @@ export function reviewImportedTitles(
   const parsed = [...new Set(ids)]
     .map((value) => /^tmdb:(movie|tv):([1-9]\d{0,9})$/.exec(value))
     .filter((match): match is RegExpExecArray => !!match)
-    .slice(0, 200)
+    .slice(0, 60)
     .map((match) => ({
       kind: match[1] as "movie" | "tv",
       id: Number(match[2]),

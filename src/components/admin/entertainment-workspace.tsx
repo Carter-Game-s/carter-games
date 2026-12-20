@@ -31,17 +31,6 @@ export default function EntertainmentWorkspace({
   const [imports, setImports] = useState<ImportRecord[]>([]);
   const [selectedImports, setSelectedImports] = useState<string[]>([]);
   const [reviewReason, setReviewReason] = useState("");
-  const [importQuery, setImportQuery] = useState("");
-  const [importKind, setImportKind] = useState<"movie" | "tv">("movie");
-  const [importSearch, setImportSearch] = useState<{
-    query: string;
-    kind: "movie" | "tv";
-    page: number;
-    totalPages: number;
-    results: TmdbTitle[];
-  } | null>(null);
-  const [selectedSearch, setSelectedSearch] = useState<string[]>([]);
-  const titleId = (item: TmdbTitle) => `tmdb:${item.kind}:${item.id}`;
   const headers = { "X-Player-Moderator-Key": adminKey };
   useEffect(() => {
     let active = true;
@@ -242,63 +231,6 @@ export default function EntertainmentWorkspace({
       setBusy(false);
     }
   }
-  async function searchImports(value: string, kind: "movie" | "tv", page = 1) {
-    setBusy(true);
-    setNotice("");
-    setSelectedSearch([]);
-    setImportSearch(null);
-    try {
-      const params = new URLSearchParams({
-        action: "search", q: value.trim(), kind, page: String(page),
-      });
-      const response = await fetch(`/api/media/admin/imports?${params}`, { headers });
-      const data = (await response.json()) as {
-        error?: string;
-        results?: TmdbTitle[];
-        page?: number;
-        totalPages?: number;
-      };
-      if (!response.ok || !data.results)
-        throw new Error(data.error ?? "TMDB search failed.");
-      setImportSearch({
-        query: value.trim(), kind, page: data.page ?? page,
-        totalPages: data.totalPages ?? 1, results: data.results,
-      });
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : "TMDB search failed.");
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function importSelected(ids: string[]) {
-    if (!importSearch || !ids.length) return;
-    setBusy(true);
-    setNotice("");
-    try {
-      const response = await fetch("/api/media/admin/imports", {
-        method: "POST",
-        headers: { ...headers, "content-type": "application/json" },
-        body: JSON.stringify({
-          action: "import-search", ids, query: importSearch.query,
-          kind: importSearch.kind, page: importSearch.page,
-        }),
-      });
-      const data = (await response.json()) as { error?: string; queued?: number; skipped?: number };
-      if (!response.ok) throw new Error(data.error ?? "Import failed.");
-      setImportSearch({
-        ...importSearch,
-        results: importSearch.results.filter((item) => !ids.includes(titleId(item))),
-      });
-      setSelectedSearch((current) => current.filter((id) => !ids.includes(id)));
-      setNotice(`${data.queued ?? 0} titles added to pending review; ${data.skipped ?? 0} already imported.`);
-      await loadImports("pending");
-      setQueueStatus("pending");
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Import failed.");
-    } finally {
-      setBusy(false);
-    }
-  }
   async function reviewImports(ids: string[], status: "approved" | "rejected") {
     if (!ids.length) return;
     if (
@@ -372,64 +304,6 @@ export default function EntertainmentWorkspace({
             Queue South Park (1997)
           </button>
         </div>
-        <div className="mt-4 space-y-3 border-t pt-4">
-          <h4 className="font-semibold">Find new movies and shows</h4>
-          <form className="flex flex-wrap gap-2" onSubmit={(event) => {
-            event.preventDefault();
-            if (!busy && importQuery.trim().length >= 2)
-              void searchImports(importQuery, importKind);
-          }}>
-            <input aria-label="Search all TMDB titles" value={importQuery}
-              onChange={(event) => setImportQuery(event.target.value)}
-              placeholder="Search for a title not imported yet" maxLength={100}
-              disabled={busy} className="min-w-0 flex-1" />
-            <select aria-label="Search media type" value={importKind} disabled={busy}
-              onChange={(event) => setImportKind(event.target.value === "tv" ? "tv" : "movie")}>
-              <option value="movie">Movies</option>
-              <option value="tv">TV shows</option>
-            </select>
-            <button type="submit" disabled={busy || importQuery.trim().length < 2}>Search TMDB</button>
-          </form>
-          {importSearch && (
-            <>
-              <p className="text-sm opacity-75">
-                Results for {importSearch.query} · Page {importSearch.page} of {importSearch.totalPages}. Already imported titles are hidden.
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <button type="button" disabled={busy || !importSearch.results.length}
-                  onClick={() => setSelectedSearch(importSearch.results.map(titleId))}>Select all results</button>
-                <button type="button" disabled={busy || !selectedSearch.length}
-                  onClick={() => setSelectedSearch([])}>Clear selection</button>
-                <button type="button" disabled={busy || !selectedSearch.length}
-                  onClick={() => void importSelected(selectedSearch)}>Import selected ({selectedSearch.length})</button>
-              </div>
-              <ul className="max-h-96 space-y-2 overflow-auto">
-                {importSearch.results.map((item) => {
-                  const id = titleId(item);
-                  return (
-                    <li key={id} className="flex items-center gap-3 border-t py-2">
-                      <input type="checkbox" aria-label={`Select search result ${item.title}`}
-                        disabled={busy} checked={selectedSearch.includes(id)}
-                        onChange={(event) => setSelectedSearch((current) =>
-                          event.target.checked ? [...new Set([...current, id])] : current.filter((value) => value !== id)
-                        )} />
-                      {item.poster && <Image src={item.poster} alt="" width={36} height={54} unoptimized />}
-                      <span className="min-w-0 flex-1">{item.title} · {item.released.slice(0, 4) || "Unknown year"}</span>
-                      <button type="button" disabled={busy} onClick={() => void importSelected([id])}>Add</button>
-                    </li>
-                  );
-                })}
-              </ul>
-              {!importSearch.results.length && <p>No new titles on this page.</p>}
-              <div className="flex gap-2">
-                <button type="button" disabled={busy || importSearch.page <= 1}
-                  onClick={() => void searchImports(importSearch.query, importSearch.kind, importSearch.page - 1)}>Previous page</button>
-                <button type="button" disabled={busy || importSearch.page >= importSearch.totalPages}
-                  onClick={() => void searchImports(importSearch.query, importSearch.kind, importSearch.page + 1)}>Next page</button>
-              </div>
-            </>
-          )}
-        </div>
         <div
           className="mt-4 flex flex-wrap items-center gap-2"
           role="tablist"
@@ -442,32 +316,19 @@ export default function EntertainmentWorkspace({
               role="tab"
               aria-selected={queueStatus === status}
               disabled={busy}
-              onClick={() => {
-                setSelectedImports([]);
-                if (status !== queueStatus) setImports([]);
-                setQueueStatus(status);
-              }}
+              onClick={() => setQueueStatus(status)}
             >
               {status[0].toUpperCase() + status.slice(1)}
             </button>
           ))}
           {queueStatus === "pending" && (
-            <>
-              <button type="button" disabled={busy || !imports.length}
-                onClick={() => setSelectedImports(imports.map(titleId))}>
-                Select all visible ({imports.length})
-              </button>
-              <button type="button" disabled={busy || !selectedImports.length}
-                onClick={() => setSelectedImports([])}>Clear selection</button>
-              <button type="button" disabled={busy || !selectedImports.length}
-                onClick={() => void reviewImports(selectedImports, "approved")}>
-                Approve selected ({selectedImports.length})
-              </button>
-              <button type="button" disabled={busy || !selectedImports.length}
-                onClick={() => void reviewImports(selectedImports, "rejected")}>
-                Reject selected ({selectedImports.length})
-              </button>
-            </>
+            <button
+              type="button"
+              disabled={busy || selectedImports.length === 0}
+              onClick={() => void reviewImports(selectedImports, "approved")}
+            >
+              Approve selected ({selectedImports.length})
+            </button>
           )}
         </div>
         <label className="mt-3 block text-sm">
@@ -497,7 +358,7 @@ export default function EntertainmentWorkspace({
                     onChange={(event) =>
                       setSelectedImports((current) =>
                         event.target.checked
-                          ? [...new Set([...current, id])].slice(0, 200)
+                          ? [...current, id].slice(0, 60)
                           : current.filter((value) => value !== id),
                       )
                     }

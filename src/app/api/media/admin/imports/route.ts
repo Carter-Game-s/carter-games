@@ -5,12 +5,10 @@ import { allowRequest, sameOrigin } from "@/lib/proxy/security";
 import {
   findOriginalSouthPark,
   getPopularMovieCandidates,
-  searchTitles,
   tmdbConfigured,
 } from "@/lib/media/tmdb";
 import {
   listImportedTitles,
-  excludeImportedTitles,
   queueImportedTitles,
   reviewImportedTitles,
   type ImportedTitle,
@@ -25,35 +23,11 @@ function response(data: unknown, status = 200) {
   });
 }
 
-function validSearch(query: unknown, kind: unknown, page: unknown) {
-  return typeof query === "string" && query.trim().length >= 2 &&
-    query.trim().length <= 100 && (kind === "movie" || kind === "tv") &&
-    typeof page === "number" && Number.isInteger(page) && page >= 1 && page <= 500;
-}
-
 export async function GET(request: Request) {
   if (!isAdmin(request))
     return response({ error: "Administrator authorization required." }, 403);
-  const params = new URL(request.url).searchParams;
-  if (params.get("action") === "search") {
-    const actor = authenticatedPlayer(request)?.id ?? "key-administrator";
-    if (!allowRequest(`entertainment-search:${actor}`, 30))
-      return response({ error: "Search is rate limited." }, 429);
-    const query = (params.get("q") ?? "").trim();
-    const kind = params.get("kind") ?? "movie";
-    const page = Number(params.get("page") ?? "1");
-    if (!validSearch(query, kind, page))
-      return response({ error: "Enter a title and a valid search page." }, 400);
-    if (!tmdbConfigured())
-      return response({ error: "Configure the server-side TMDB token first." }, 503);
-    try {
-      const result = await searchTitles(query, page, kind);
-      return response({ ...result, results: excludeImportedTitles(result.results) });
-    } catch {
-      return response({ error: "TMDB search failed. Try again." }, 502);
-    }
-  }
-  const rawStatus = params.get("status") ?? "pending";
+  const rawStatus =
+    new URL(request.url).searchParams.get("status") ?? "pending";
   if (
     !(["pending", "approved", "rejected", "all"] as const).includes(
       rawStatus as "pending" | "approved" | "rejected" | "all",
@@ -81,9 +55,6 @@ export async function POST(request: Request) {
     ids?: unknown;
     reason?: unknown;
     status?: unknown;
-    query?: unknown;
-    kind?: unknown;
-    page?: unknown;
   };
   try {
     input = JSON.parse(raw) as typeof input;
@@ -136,36 +107,11 @@ export async function POST(request: Request) {
       return response({ ...result, titles });
     }
 
-    if (input.action === "import-search") {
-      const { query, kind, page, ids } = input;
-      if (
-        !validSearch(query, kind, page) ||
-        !Array.isArray(ids) || ids.length < 1 || ids.length > 20 ||
-        !ids.every((id) => typeof id === "string" && /^tmdb:(movie|tv):[1-9]\d{0,9}$/.test(id))
-      )
-        return response({ error: "Select up to 20 valid search results." }, 400);
-      // Resolve the selected IDs against fresh server-side provider data.
-      const found = await searchTitles(query as string, page as number, kind as string);
-      const requested = new Set(ids as string[]);
-      const matched = found.results.filter((item) =>
-        requested.has(`tmdb:${item.kind}:${item.id}`),
-      );
-      if (new Set(matched.map((item) => `tmdb:${item.kind}:${item.id}`)).size !== requested.size)
-        return response({ error: "Search results changed. Search again before importing." }, 409);
-      const result = queueImportedTitles(excludeImportedTitles(matched));
-      database.prepare(
-        "INSERT INTO community_audit(actor,action,target,reason,created,result) VALUES(?,?,?,?,?,?)",
-      ).run(actor, "entertainment-search-imported", "entertainment-imports",
-        "Imported selected TMDB search results", Date.now(),
-        JSON.stringify({ ...result, ids: [...requested] }));
-      return response({ ...result, skipped: requested.size - result.queued });
-    }
-
     if (input.action === "review") {
       if (
         !Array.isArray(input.ids) ||
         input.ids.length < 1 ||
-        input.ids.length > 200 ||
+        input.ids.length > 60 ||
         !input.ids.every(
           (id) =>
             typeof id === "string" && /^tmdb:(movie|tv):[1-9]\d{0,9}$/.test(id),
@@ -175,7 +121,7 @@ export async function POST(request: Request) {
             input.reason.trim().length > 300))
       )
         return response(
-          { error: "Select up to 200 valid titles to review." },
+          { error: "Select up to 60 valid titles to review." },
           400,
         );
       const requestedStatus = input.status;
@@ -203,7 +149,7 @@ export async function POST(request: Request) {
           "entertainment-imports",
           reason,
           now,
-          JSON.stringify({ ...result, ids: input.ids.slice(0, 200) }),
+          JSON.stringify({ ...result, ids: input.ids.slice(0, 60) }),
         );
       return response({ ...result, status: requestedStatus });
     }
