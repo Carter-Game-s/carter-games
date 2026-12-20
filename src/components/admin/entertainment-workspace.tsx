@@ -8,6 +8,7 @@ type ImportRecord = TmdbTitle & {
   status: "pending" | "approved" | "rejected";
   addedAt: number;
 };
+type SearchResult = TmdbTitle & { importStatus: ImportRecord["status"] | null };
 type Health =
   "not-checked" | "available" | "not-configured" | "error" | "unreachable";
 export default function EntertainmentWorkspace({
@@ -31,6 +32,17 @@ export default function EntertainmentWorkspace({
   const [imports, setImports] = useState<ImportRecord[]>([]);
   const [queuePage, setQueuePage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
+  const [queueQuery, setQueueQuery] = useState("");
+  const [queueTotal, setQueueTotal] = useState(0);
+  const [queueLoading, setQueueLoading] = useState(true);
+  const [queueRevision, setQueueRevision] = useState(0);
+  const [importQuery, setImportQuery] = useState("");
+  const [importKind, setImportKind] = useState("all");
+  const [importPage, setImportPage] = useState(1);
+  const [importPages, setImportPages] = useState(1);
+  const [importResults, setImportResults] = useState<SearchResult[]>([]);
+  const [importLoading, setImportLoading] = useState(false);
+  const [importError, setImportError] = useState("");
   const [selectedImports, setSelectedImports] = useState<string[]>([]);
   const [reviewReason, setReviewReason] = useState("");
   const headers = { "X-Player-Moderator-Key": adminKey };
@@ -60,53 +72,90 @@ export default function EntertainmentWorkspace({
     // Administrator key is stable for the mounted workspace.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  async function loadImports(status = queueStatus, page = queuePage) {
-    const response = await fetch(`/api/media/admin/imports?status=${status}&page=${page}`, {
-      headers,
-    });
-    const data = (await response.json()) as {
-      error?: string;
-      titles?: ImportRecord[];
-      hasMore?: boolean;
-    };
-    if (!response.ok || !data.titles)
-      throw new Error(data.error ?? "Could not load the approval queue.");
-    setImports(data.titles);
-    setHasMore(Boolean(data.hasMore));
+  function refreshQueue(status = queueStatus) {
+    setQueueStatus(status);
+    setQueuePage(1);
     setSelectedImports([]);
+    setQueueRevision((value) => value + 1);
   }
   useEffect(() => {
-    let active = true;
-    void fetch(`/api/media/admin/imports?status=${queueStatus}&page=${queuePage}`, { headers })
-      .then(async (response) => {
-        const data = (await response.json()) as {
-          error?: string;
-          titles?: ImportRecord[];
-      hasMore?: boolean;
-        };
-        if (!response.ok || !data.titles)
-          throw new Error(data.error ?? "Could not load the approval queue.");
-        return data;
-      })
-      .then((data) => {
-        if (active && data.titles) {
-          setImports(data.titles);
-          setHasMore(Boolean(data.hasMore));
-          setSelectedImports([]);
-        }
-      })
-      .catch((error: unknown) => {
-        if (active)
-          setNotice(
-            error instanceof Error ? error.message : "Queue unavailable.",
-          );
-      });
-    return () => {
-      active = false;
-    };
-    // Administrator key is stable for the mounted workspace.
+    const controller = new AbortController();
+    setQueueLoading(true);
+    const timer = setTimeout(() => {
+      void fetch(`/api/media/admin/imports?status=${queueStatus}&page=${queuePage}&q=${encodeURIComponent(queueQuery)}`, { headers, signal: controller.signal })
+        .then(async (response) => {
+          const data = await response.json() as { error?: string; titles?: ImportRecord[]; hasMore?: boolean; total?: number };
+          if (!response.ok || !data.titles) throw new Error(data.error ?? "Queue unavailable.");
+          if (!controller.signal.aborted) {
+            setImports(data.titles);
+            setHasMore(Boolean(data.hasMore));
+            setQueueTotal(data.total ?? data.titles.length);
+          }
+        })
+        .catch((error: unknown) => {
+          if (!controller.signal.aborted) {
+            setImports([]);
+            setHasMore(false);
+            setQueueTotal(0);
+            setNotice(error instanceof Error ? error.message : "Queue unavailable.");
+          }
+        })
+        .finally(() => { if (!controller.signal.aborted) setQueueLoading(false); });
+    }, 200);
+    return () => { clearTimeout(timer); controller.abort(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [queueStatus, queuePage]);
+  }, [queueStatus, queuePage, queueQuery, queueRevision]);
+  useEffect(() => {
+    const controller = new AbortController();
+    const q = importQuery.trim();
+    setImportResults([]);
+    setImportError("");
+    setImportLoading(q.length >= 2);
+    if (q.length < 2) { setImportPages(1); return; }
+    const timer = setTimeout(() => {
+      void fetch(`/api/media/admin/imports?action=search&q=${encodeURIComponent(q)}&kind=${importKind}&page=${importPage}`, { headers, signal: controller.signal })
+        .then(async (response) => {
+          const data = await response.json() as { error?: string; results?: SearchResult[]; totalPages?: number };
+          if (!response.ok || !data.results) throw new Error(data.error ?? "Search failed.");
+          if (!controller.signal.aborted) {
+            setImportResults(data.results);
+            setImportPages(data.totalPages ?? 1);
+          }
+        })
+        .catch((error: unknown) => { if (!controller.signal.aborted) setImportError(error instanceof Error ? error.message : "Search failed."); })
+        .finally(() => { if (!controller.signal.aborted) setImportLoading(false); });
+    }, 300);
+    return () => { clearTimeout(timer); controller.abort(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [importQuery, importKind, importPage, queueRevision]);
+  async function importTitle(item: SearchResult) {
+    setBusy(true);
+    setNotice("");
+    try {
+      const response = await fetch("/api/media/admin/imports", {
+        method: "POST", headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify({ action: "import-title", kind: item.kind, id: item.id }),
+      });
+      const data = await response.json() as { error?: string; importStatus?: ImportRecord["status"]; queued?: number };
+      if (!response.ok || !data.importStatus) throw new Error(data.error ?? "Import failed.");
+      setNotice(data.queued ? `${item.title} added to pending approvals.` : `${item.title} is already ${data.importStatus}.`);
+      setQueueQuery("");
+      refreshQueue("pending");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Import failed.");
+    } finally { setBusy(false); }
+  }
+  async function selectAllImports() {
+    setBusy(true);
+    try {
+      const response = await fetch(`/api/media/admin/imports?action=select-all&q=${encodeURIComponent(queueQuery)}`, { headers });
+      const data = await response.json() as { error?: string; ids?: string[] };
+      if (!response.ok || !data.ids) throw new Error(data.error ?? "Selection failed.");
+      setSelectedImports(data.ids);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Selection failed.");
+    } finally { setBusy(false); }
+  }
   useEffect(() => {
     const value = query.trim();
     if (value.length < 2) {
@@ -232,9 +281,8 @@ export default function EntertainmentWorkspace({
       setNotice(
         `${action === "fetch-popular-all" ? "Popular movies and TV fetch" : "South Park match"} complete: ${data.queued ?? 0} pending title${data.queued === 1 ? "" : "s"} added (${data.received ?? 0} returned). Existing approvals and rejections were preserved.`,
       );
-      await loadImports("pending", 1);
-      setQueueStatus("pending");
-      setQueuePage(1);
+      setQueueQuery("");
+      refreshQueue("pending");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "TMDB import failed.");
     } finally {
@@ -272,8 +320,7 @@ export default function EntertainmentWorkspace({
         `${data.changed ?? 0} title${data.changed === 1 ? "" : "s"} ${status}.`,
       );
       setReviewReason("");
-      await loadImports(queueStatus, 1);
-      setQueuePage(1);
+      refreshQueue();
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Review failed.");
     } finally {
@@ -315,6 +362,44 @@ export default function EntertainmentWorkspace({
             Queue South Park (1997)
           </button>
         </div>
+        <div className="mt-4 rounded border p-3">
+          <h4 className="font-semibold">Search TMDB for new titles</h4>
+          <div className="flex flex-wrap gap-2">
+            <input aria-label="Search all TMDB titles" placeholder="Search any movie or TV show" value={importQuery} maxLength={100} disabled={busy}
+              onChange={(event) => { setImportQuery(event.target.value); setImportPage(1); }} />
+            <select aria-label="TMDB media type" value={importKind} disabled={busy}
+              onChange={(event) => { setImportKind(event.target.value); setImportPage(1); }}>
+              <option value="all">Movies &amp; TV</option><option value="movie">Movies</option><option value="tv">TV shows</option>
+            </select>
+          </div>
+          {importLoading && <p role="status">Searching TMDB…</p>}
+          {importError && <p role="alert">{importError}</p>}
+          {!importLoading && !importError && importQuery.trim().length >= 2 && importResults.length === 0 && <p>No titles found on this page.</p>}
+          <ul className="mt-2 max-h-96 space-y-2 overflow-auto">
+            {importResults.map((item) => (
+              <li key={`${item.kind}:${item.id}`} className="flex items-center gap-3 border-t py-2">
+                {item.poster && <Image src={item.poster} alt="" width={48} height={72} unoptimized />}
+                <div className="min-w-0 flex-1">
+                  <strong>{item.title}</strong>
+                  <p className="text-sm">{item.released.slice(0, 4) || "Unknown year"} · {item.kind === "tv" ? "TV show" : "Movie"}</p>
+                </div>
+                <button type="button" disabled={busy || !!item.importStatus} onClick={() => void importTitle(item)}>
+                  {item.importStatus ? `Already ${item.importStatus}` : "Add to queue"}
+                </button>
+              </li>
+            ))}
+          </ul>
+          {importQuery.trim().length >= 2 && <div className="flex gap-2">
+            <button type="button" disabled={busy || importLoading || importPage === 1} onClick={() => setImportPage((page) => page - 1)}>Previous results</button>
+            <span>Page {importPage} of {importPages}</span>
+            <button type="button" disabled={busy || importLoading || importPage >= importPages} onClick={() => setImportPage((page) => page + 1)}>Next results</button>
+          </div>}
+        </div>
+        <label className="mt-4 block">Search imported titles
+          <input aria-label="Search imported titles" value={queueQuery} maxLength={100} disabled={busy}
+            onChange={(event) => { setQueueQuery(event.target.value); setQueuePage(1); setSelectedImports([]); setQueueLoading(true); }}
+            placeholder="Filter the approval queue by title" className="mt-1 w-full" />
+        </label>
         <div
           className="mt-4 flex flex-wrap items-center gap-2"
           role="tablist"
@@ -327,7 +412,7 @@ export default function EntertainmentWorkspace({
               role="tab"
               aria-selected={queueStatus === status}
               disabled={busy}
-              onClick={() => { setQueueStatus(status); setQueuePage(1); setSelectedImports([]); }}
+              onClick={() => { setQueueLoading(true); refreshQueue(status); }}
             >
               {status[0].toUpperCase() + status.slice(1)}
             </button>
@@ -335,7 +420,7 @@ export default function EntertainmentWorkspace({
           {queueStatus === "pending" && (
             <button
               type="button"
-              disabled={busy || selectedImports.length === 0}
+              disabled={busy || queueLoading || selectedImports.length === 0}
               onClick={() => void reviewImports(selectedImports, "approved")}
             >
               Approve selected ({selectedImports.length})
@@ -343,12 +428,14 @@ export default function EntertainmentWorkspace({
           )}
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <button type="button" disabled={busy || queuePage === 1} onClick={() => setQueuePage((page) => page - 1)}>Previous</button>
-          <span>Page {queuePage}</span>
-          <button type="button" disabled={busy || !hasMore} onClick={() => setQueuePage((page) => page + 1)}>Next</button>
-          {queueStatus === "pending" && imports.length > 0 && (
-            <button type="button" disabled={busy} onClick={() => setSelectedImports(imports.map((item) => `tmdb:${item.kind}:${item.id}`))}>Select page</button>
-          )}
+          <button type="button" disabled={busy || queueLoading || queuePage === 1} onClick={() => { setQueueLoading(true); setQueuePage((page) => page - 1); }}>Previous</button>
+          <span>Page {queuePage} · {queueTotal} matching titles</span>
+          <button type="button" disabled={busy || queueLoading || !hasMore} onClick={() => { setQueueLoading(true); setQueuePage((page) => page + 1); }}>Next</button>
+          {queueStatus === "pending" && <>
+            <button type="button" disabled={busy || queueLoading || !queueTotal} onClick={() => void selectAllImports()}>Select all {queueTotal} matching titles</button>
+            <button type="button" disabled={busy || queueLoading || !imports.length} onClick={() => setSelectedImports((current) => [...new Set([...current, ...imports.map((item) => `tmdb:${item.kind}:${item.id}`)])].slice(0, 5000))}>Select page</button>
+            <button type="button" disabled={busy || !selectedImports.length} onClick={() => setSelectedImports([])}>Clear selection</button>
+          </>}
         </div>
         <label className="mt-3 block text-sm">
           Review reason
@@ -361,7 +448,8 @@ export default function EntertainmentWorkspace({
           />
         </label>
         <ul className="mt-4 space-y-3">
-          {imports.map((item) => {
+          {queueLoading && <li role="status">Loading queue…</li>}
+          {!queueLoading && imports.map((item) => {
             const id = `tmdb:${item.kind}:${item.id}`;
             return (
               <li
@@ -377,7 +465,7 @@ export default function EntertainmentWorkspace({
                     onChange={(event) =>
                       setSelectedImports((current) =>
                         event.target.checked
-                          ? [...current, id].slice(0, 60)
+                          ? [...new Set([...current, id])].slice(0, 5000)
                           : current.filter((value) => value !== id),
                       )
                     }
@@ -430,7 +518,7 @@ export default function EntertainmentWorkspace({
               </li>
             );
           })}
-          {imports.length === 0 && (
+          {!queueLoading && imports.length === 0 && (
             <li className="py-4 text-sm opacity-70">
               No {queueStatus} imports.
             </li>

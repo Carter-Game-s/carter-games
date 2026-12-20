@@ -7,9 +7,15 @@ import {
   getPopularMovieCandidates,
   getPopularCandidates,
   tmdbConfigured,
+  searchTitles,
+  getImportCandidate,
 } from "@/lib/media/tmdb";
 import {
   listImportedTitles,
+  countImportedTitles,
+  pendingImportIds,
+  importedTitleStatus,
+  MAX_IMPORT_REVIEW,
   queueImportedTitles,
   reviewImportedTitles,
   type ImportedTitle,
@@ -27,8 +33,28 @@ function response(data: unknown, status = 200) {
 export async function GET(request: Request) {
   if (!isAdmin(request))
     return response({ error: "Administrator authorization required." }, 403);
-  const rawStatus =
-    new URL(request.url).searchParams.get("status") ?? "pending";
+  const params = new URL(request.url).searchParams;
+  const query = (params.get("q") ?? "").trim().slice(0, 100);
+  if (params.get("action") === "search") {
+    if (query.length < 2) return response({ results: [], page: 1, totalPages: 1 });
+    const kind = params.get("kind") ?? "all";
+    if (!["all", "movie", "tv"].includes(kind)) return response({ error: "Invalid media type." }, 400);
+    if (!tmdbConfigured()) return response({ error: "Configure the server-side TMDB token first." }, 503);
+    if (!allowRequest(`entertainment-search:${authenticatedPlayer(request)?.id ?? "key-administrator"}`, 60))
+      return response({ error: "Search is rate limited. Try again shortly." }, 429);
+    try {
+      const result = await searchTitles(query, Number(params.get("page") ?? 1), kind);
+      return response({ ...result, results: result.results.map((item) => ({ ...item, importStatus: importedTitleStatus(item.kind, item.id) })) });
+    } catch {
+      return response({ error: "TMDB search failed. Try again." }, 502);
+    }
+  }
+  if (params.get("action") === "select-all") {
+    const ids = pendingImportIds(query);
+    if (ids.length > MAX_IMPORT_REVIEW) return response({ error: "Too many pending titles. Narrow your search first." }, 409);
+    return response({ ids });
+  }
+  const rawStatus = params.get("status") ?? "pending";
   if (
     !(["pending", "approved", "rejected", "all"] as const).includes(
       rawStatus as "pending" | "approved" | "rejected" | "all",
@@ -39,8 +65,8 @@ export async function GET(request: Request) {
     rawStatus === "all" ? undefined : (rawStatus as ImportedTitle["status"]);
   const requestedPage = Number(new URL(request.url).searchParams.get("page") ?? "1");
   const page = Number.isFinite(requestedPage) ? Math.max(1, Math.min(1000, Math.floor(requestedPage))) : 1;
-  const rows = listImportedTitles(status, 61, (page - 1) * 60);
-  return response({ titles: rows.slice(0, 60), page, hasMore: rows.length > 60 });
+  const rows = listImportedTitles(status, 61, (page - 1) * 60, query);
+  return response({ titles: rows.slice(0, 60), page, hasMore: rows.length > 60, total: countImportedTitles(status, query) });
 }
 
 export async function POST(request: Request) {
@@ -52,13 +78,15 @@ export async function POST(request: Request) {
   if (!allowRequest(`entertainment-import:${actor}`, 12))
     return response({ error: "Import actions are rate limited." }, 429);
   const raw = await request.text();
-  if (raw.length > 10_000)
+  if (raw.length > 150_000)
     return response({ error: "Request is too large." }, 413);
   let input: {
     action?: unknown;
     ids?: unknown;
     reason?: unknown;
     status?: unknown;
+    kind?: unknown;
+    id?: unknown;
   };
   try {
     input = JSON.parse(raw) as typeof input;
@@ -69,6 +97,20 @@ export async function POST(request: Request) {
     return response({ error: "Invalid request." }, 400);
   const database = db();
   try {
+    if (input.action === "import-title") {
+      const { kind, id } = input;
+      if ((kind !== "movie" && kind !== "tv") || typeof id !== "number" || !Number.isSafeInteger(id) || id < 1 || id > 9999999999)
+        return response({ error: "Invalid TMDB title." }, 400);
+      const existing = importedTitleStatus(kind, id);
+      if (existing) return response({ queued: 0, importStatus: existing });
+      if (!tmdbConfigured()) return response({ error: "Configure the server-side TMDB token first." }, 503);
+      const candidate = await getImportCandidate(kind, id);
+      if (!candidate) return response({ error: "Title is unavailable under catalog settings." }, 404);
+      const result = queueImportedTitles([candidate]);
+      database.prepare("INSERT INTO community_audit(actor,action,target,reason,created,result) VALUES(?,?,?,?,?,?)")
+        .run(actor, "entertainment-title-imported", `tmdb:${kind}:${id}`, "Manual TMDB metadata import", Date.now(), JSON.stringify(result));
+      return response({ ...result, importStatus: importedTitleStatus(kind, id) });
+    }
     if (
       input.action === "fetch-popular" ||
       input.action === "fetch-popular-all" ||
@@ -121,7 +163,7 @@ export async function POST(request: Request) {
       if (
         !Array.isArray(input.ids) ||
         input.ids.length < 1 ||
-        input.ids.length > 60 ||
+        input.ids.length > MAX_IMPORT_REVIEW ||
         !input.ids.every(
           (id) =>
             typeof id === "string" && /^tmdb:(movie|tv):[1-9]\d{0,9}$/.test(id),
@@ -131,7 +173,7 @@ export async function POST(request: Request) {
             input.reason.trim().length > 300))
       )
         return response(
-          { error: "Select up to 60 valid titles to review." },
+          { error: `Select up to ${MAX_IMPORT_REVIEW} valid titles to review.` },
           400,
         );
       const requestedStatus = input.status;
@@ -159,7 +201,7 @@ export async function POST(request: Request) {
           "entertainment-imports",
           reason,
           now,
-          JSON.stringify({ ...result, ids: input.ids.slice(0, 60) }),
+          JSON.stringify({ ...result, ids: input.ids.slice(0, MAX_IMPORT_REVIEW) }),
         );
       return response({ ...result, status: requestedStatus });
     }

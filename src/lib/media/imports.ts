@@ -135,25 +135,49 @@ export function queueImportedTitles(titles: TmdbTitle[]) {
   return { ...result, received: titles.length };
 }
 
+export const MAX_IMPORT_REVIEW = 5000;
+
+function importFilter(status?: ImportedTitle["status"], query = "") {
+  const clauses: string[] = [];
+  const args: string[] = [];
+  if (status) { clauses.push("status=?"); args.push(status); }
+  const q = query.trim().slice(0, 100);
+  if (q) { clauses.push("instr(lower(title), lower(?)) > 0"); args.push(q); }
+  return { where: clauses.length ? " WHERE " + clauses.join(" AND ") : "", args };
+}
+
+export function countImportedTitles(status?: ImportedTitle["status"], query = "") {
+  const { where, args } = importFilter(status, query);
+  const row = db().prepare("SELECT count(*) AS n FROM entertainment_imports" + where).get(...args) as { n: number };
+  return Number(row.n);
+}
+
 export function listImportedTitles(
   status?: ImportedTitle["status"],
   limit = 60,
   offset = 0,
+  query = "",
 ): ImportedTitle[] {
   const safeLimit = Math.max(1, Math.min(200, Math.floor(limit)));
   const safeOffset = Math.max(0, Math.min(100000, Math.floor(Number.isFinite(offset) ? offset : 0)));
-  const rows = status
-    ? (db()
-        .prepare(
-          `SELECT * FROM entertainment_imports WHERE status=? ORDER BY added_at DESC, title COLLATE NOCASE, media_type, tmdb_id LIMIT ? OFFSET ?`,
-        )
-        .all(status, safeLimit, safeOffset) as ImportRow[])
-    : (db()
-        .prepare(
-          "SELECT * FROM entertainment_imports ORDER BY added_at DESC,title COLLATE NOCASE,media_type,tmdb_id LIMIT ? OFFSET ?",
-        )
-        .all(safeLimit, safeOffset) as ImportRow[]);
+  const { where, args } = importFilter(status, query);
+  const rows = db().prepare(
+    "SELECT * FROM entertainment_imports" + where +
+    " ORDER BY added_at DESC, title COLLATE NOCASE, media_type, tmdb_id LIMIT ? OFFSET ?",
+  ).all(...args, safeLimit, safeOffset) as ImportRow[];
   return rows.map(fromRow);
+}
+
+export function pendingImportIds(query = "") {
+  const { where, args } = importFilter("pending", query);
+  const rows = db().prepare("SELECT media_type, tmdb_id FROM entertainment_imports" + where + " ORDER BY media_type, tmdb_id LIMIT ?")
+    .all(...args, MAX_IMPORT_REVIEW + 1) as Pick<ImportRow, "media_type" | "tmdb_id">[];
+  return rows.map((row) => `tmdb:${row.media_type}:${row.tmdb_id}`);
+}
+
+export function importedTitleStatus(kind: "movie" | "tv", id: number) {
+  const row = db().prepare("SELECT status FROM entertainment_imports WHERE media_type=? AND tmdb_id=?").get(kind, id) as { status: ImportedTitle["status"] } | undefined;
+  return row?.status ?? null;
 }
 
 export function isImportedTitleApproved(kind: "movie" | "tv", id: number) {
@@ -310,7 +334,7 @@ export function reviewImportedTitles(
   const parsed = [...new Set(ids)]
     .map((value) => /^tmdb:(movie|tv):([1-9]\d{0,9})$/.exec(value))
     .filter((match): match is RegExpExecArray => !!match)
-    .slice(0, 60)
+    .slice(0, MAX_IMPORT_REVIEW)
     .map((match) => ({
       kind: match[1] as "movie" | "tv",
       id: Number(match[2]),
