@@ -29,8 +29,6 @@ export default function EntertainmentWorkspace({
   const [queueStatus, setQueueStatus] =
     useState<ImportRecord["status"]>("pending");
   const [imports, setImports] = useState<ImportRecord[]>([]);
-  const [queuePage, setQueuePage] = useState(1);
-  const [hasMore, setHasMore] = useState(false);
   const [selectedImports, setSelectedImports] = useState<string[]>([]);
   const [reviewReason, setReviewReason] = useState("");
   const headers = { "X-Player-Moderator-Key": adminKey };
@@ -60,40 +58,33 @@ export default function EntertainmentWorkspace({
     // Administrator key is stable for the mounted workspace.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  async function loadImports(status = queueStatus, page = queuePage) {
-    const response = await fetch(`/api/media/admin/imports?status=${status}&page=${page}`, {
+  async function loadImports(status = queueStatus) {
+    const response = await fetch(`/api/media/admin/imports?status=${status}`, {
       headers,
     });
     const data = (await response.json()) as {
       error?: string;
       titles?: ImportRecord[];
-      hasMore?: boolean;
     };
     if (!response.ok || !data.titles)
       throw new Error(data.error ?? "Could not load the approval queue.");
     setImports(data.titles);
-    setHasMore(Boolean(data.hasMore));
     setSelectedImports([]);
   }
   useEffect(() => {
     let active = true;
-    void fetch(`/api/media/admin/imports?status=${queueStatus}&page=${queuePage}`, { headers })
+    void fetch(`/api/media/admin/imports?status=${queueStatus}`, { headers })
       .then(async (response) => {
         const data = (await response.json()) as {
           error?: string;
           titles?: ImportRecord[];
-      hasMore?: boolean;
         };
         if (!response.ok || !data.titles)
           throw new Error(data.error ?? "Could not load the approval queue.");
-        return data;
+        return data.titles;
       })
       .then((data) => {
-        if (active && data.titles) {
-          setImports(data.titles);
-          setHasMore(Boolean(data.hasMore));
-          setSelectedImports([]);
-        }
+        if (active) setImports(data);
       })
       .catch((error: unknown) => {
         if (active)
@@ -106,7 +97,7 @@ export default function EntertainmentWorkspace({
     };
     // Administrator key is stable for the mounted workspace.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [queueStatus, queuePage]);
+  }, [queueStatus]);
   useEffect(() => {
     const value = query.trim();
     if (value.length < 2) {
@@ -214,7 +205,7 @@ export default function EntertainmentWorkspace({
       setBusy(false);
     }
   }
-  async function fetchImports(action: "fetch-popular-all" | "fetch-south-park") {
+  async function fetchImports(action: "fetch-popular" | "fetch-south-park") {
     setBusy(true);
     setNotice("");
     try {
@@ -230,11 +221,10 @@ export default function EntertainmentWorkspace({
       };
       if (!response.ok) throw new Error(data.error ?? "TMDB import failed.");
       setNotice(
-        `${action === "fetch-popular-all" ? "Popular movies and TV fetch" : "South Park match"} complete: ${data.queued ?? 0} pending title${data.queued === 1 ? "" : "s"} added (${data.received ?? 0} returned). Existing approvals and rejections were preserved.`,
+        `${action === "fetch-popular" ? "Popular movie fetch" : "South Park match"} complete: ${data.queued ?? 0} pending title${data.queued === 1 ? "" : "s"} added (${data.received ?? 0} returned). Existing approvals and rejections were preserved.`,
       );
-      await loadImports("pending", 1);
+      await loadImports("pending");
       setQueueStatus("pending");
-      setQueuePage(1);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "TMDB import failed.");
     } finally {
@@ -272,8 +262,7 @@ export default function EntertainmentWorkspace({
         `${data.changed ?? 0} title${data.changed === 1 ? "" : "s"} ${status}.`,
       );
       setReviewReason("");
-      await loadImports(queueStatus, 1);
-      setQueuePage(1);
+      await loadImports(queueStatus);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Review failed.");
     } finally {
@@ -303,9 +292,9 @@ export default function EntertainmentWorkspace({
           <button
             type="button"
             disabled={busy}
-            onClick={() => void fetchImports("fetch-popular-all")}
+            onClick={() => void fetchImports("fetch-popular")}
           >
-            Import popular movies & TV (up to 400)
+            Fetch popular movies
           </button>
           <button
             type="button"
@@ -327,7 +316,7 @@ export default function EntertainmentWorkspace({
               role="tab"
               aria-selected={queueStatus === status}
               disabled={busy}
-              onClick={() => { setQueueStatus(status); setQueuePage(1); setSelectedImports([]); }}
+              onClick={() => setQueueStatus(status)}
             >
               {status[0].toUpperCase() + status.slice(1)}
             </button>
@@ -340,14 +329,6 @@ export default function EntertainmentWorkspace({
             >
               Approve selected ({selectedImports.length})
             </button>
-          )}
-        </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <button type="button" disabled={busy || queuePage === 1} onClick={() => setQueuePage((page) => page - 1)}>Previous</button>
-          <span>Page {queuePage}</span>
-          <button type="button" disabled={busy || !hasMore} onClick={() => setQueuePage((page) => page + 1)}>Next</button>
-          {queueStatus === "pending" && imports.length > 0 && (
-            <button type="button" disabled={busy} onClick={() => setSelectedImports(imports.map((item) => `tmdb:${item.kind}:${item.id}`))}>Select page</button>
           )}
         </div>
         <label className="mt-3 block text-sm">

@@ -138,21 +138,19 @@ export function queueImportedTitles(titles: TmdbTitle[]) {
 export function listImportedTitles(
   status?: ImportedTitle["status"],
   limit = 60,
-  offset = 0,
 ): ImportedTitle[] {
   const safeLimit = Math.max(1, Math.min(200, Math.floor(limit)));
-  const safeOffset = Math.max(0, Math.min(100000, Math.floor(Number.isFinite(offset) ? offset : 0)));
   const rows = status
     ? (db()
         .prepare(
-          `SELECT * FROM entertainment_imports WHERE status=? ORDER BY added_at DESC, title COLLATE NOCASE, media_type, tmdb_id LIMIT ? OFFSET ?`,
+          `SELECT * FROM entertainment_imports WHERE status=? ORDER BY added_at DESC, title COLLATE NOCASE LIMIT ?`,
         )
-        .all(status, safeLimit, safeOffset) as ImportRow[])
+        .all(status, safeLimit) as ImportRow[])
     : (db()
         .prepare(
-          "SELECT * FROM entertainment_imports ORDER BY added_at DESC,title COLLATE NOCASE,media_type,tmdb_id LIMIT ? OFFSET ?",
+          "SELECT * FROM entertainment_imports ORDER BY added_at DESC,title COLLATE NOCASE LIMIT ?",
         )
-        .all(safeLimit, safeOffset) as ImportRow[]);
+        .all(safeLimit) as ImportRow[]);
   return rows.map(fromRow);
 }
 
@@ -219,12 +217,12 @@ export function approvedImportedTitles(kind?: "movie" | "tv") {
   const rows = kind
     ? (db()
         .prepare(
-          "SELECT * FROM entertainment_imports WHERE status='approved' AND media_type=? ORDER BY rating DESC, title COLLATE NOCASE LIMIT 2000",
+          "SELECT * FROM entertainment_imports WHERE status='approved' AND media_type=? ORDER BY rating DESC, title COLLATE NOCASE LIMIT 500",
         )
         .all(kind) as ImportRow[])
     : (db()
         .prepare(
-          "SELECT * FROM entertainment_imports WHERE status='approved' ORDER BY rating DESC, title COLLATE NOCASE LIMIT 2000",
+          "SELECT * FROM entertainment_imports WHERE status='approved' ORDER BY rating DESC, title COLLATE NOCASE LIMIT 500",
         )
         .all() as ImportRow[]);
   return rows.map(fromRow);
