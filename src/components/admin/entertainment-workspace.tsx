@@ -8,6 +8,7 @@ type ImportRecord = TmdbTitle & {
   status: "pending" | "approved" | "rejected";
   addedAt: number;
 };
+type SearchResult = TmdbTitle & { importStatus: ImportRecord["status"] | null };
 type Health =
   "not-checked" | "available" | "not-configured" | "error" | "unreachable";
 export default function EntertainmentWorkspace({
@@ -31,6 +32,17 @@ export default function EntertainmentWorkspace({
   const [imports, setImports] = useState<ImportRecord[]>([]);
   const [queuePage, setQueuePage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
+  const [queueQuery, setQueueQuery] = useState("");
+  const [queueInput, setQueueInput] = useState("");
+  const [queueTotal, setQueueTotal] = useState(0);
+  const [queueLoading, setQueueLoading] = useState(true);
+  const [allSelected, setAllSelected] = useState<number | null>(null);
+  const [tmdbQuery, setTmdbQuery] = useState("");
+  const [tmdbKind, setTmdbKind] = useState("all");
+  const [tmdbResults, setTmdbResults] = useState<SearchResult[]>([]);
+  const [tmdbPage, setTmdbPage] = useState(1);
+  const [tmdbPages, setTmdbPages] = useState(1);
+  const [searched, setSearched] = useState<{ query: string; kind: string } | null>(null);
   const [selectedImports, setSelectedImports] = useState<string[]>([]);
   const [reviewReason, setReviewReason] = useState("");
   const headers = { "X-Player-Moderator-Key": adminKey };
@@ -60,53 +72,47 @@ export default function EntertainmentWorkspace({
     // Administrator key is stable for the mounted workspace.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  async function loadImports(status = queueStatus, page = queuePage) {
-    const response = await fetch(`/api/media/admin/imports?status=${status}&page=${page}`, {
-      headers,
-    });
-    const data = (await response.json()) as {
-      error?: string;
-      titles?: ImportRecord[];
-      hasMore?: boolean;
-    };
-    if (!response.ok || !data.titles)
-      throw new Error(data.error ?? "Could not load the approval queue.");
-    setImports(data.titles);
-    setHasMore(Boolean(data.hasMore));
-    setSelectedImports([]);
+  async function requestImports(status: ImportRecord["status"], page: number, query: string) {
+    const response = await fetch(`/api/media/admin/imports?status=${status}&page=${page}&q=${encodeURIComponent(query)}`, { headers });
+    const data = await response.json() as { error?: string; titles?: ImportRecord[]; hasMore?: boolean; total?: number };
+    if (!response.ok || !data.titles) throw new Error(data.error ?? "Could not load the approval queue.");
+    return { titles: data.titles, hasMore: Boolean(data.hasMore), total: data.total ?? 0 };
   }
+
+  async function loadImports(status = queueStatus, page = queuePage, query = queueQuery) {
+    const data = await requestImports(status, page, query);
+    setImports(data.titles);
+    setHasMore(data.hasMore);
+    setQueueTotal(data.total);
+    setSelectedImports([]);
+    setAllSelected(null);
+  }
+
   useEffect(() => {
     let active = true;
-    void fetch(`/api/media/admin/imports?status=${queueStatus}&page=${queuePage}`, { headers })
-      .then(async (response) => {
-        const data = (await response.json()) as {
-          error?: string;
-          titles?: ImportRecord[];
-      hasMore?: boolean;
-        };
-        if (!response.ok || !data.titles)
-          throw new Error(data.error ?? "Could not load the approval queue.");
-        return data;
-      })
+    setQueueLoading(true);
+    void requestImports(queueStatus, queuePage, queueQuery)
       .then((data) => {
-        if (active && data.titles) {
-          setImports(data.titles);
-          setHasMore(Boolean(data.hasMore));
-          setSelectedImports([]);
-        }
+        if (!active) return;
+        setImports(data.titles);
+        setHasMore(data.hasMore);
+        setQueueTotal(data.total);
+        setSelectedImports([]);
       })
       .catch((error: unknown) => {
-        if (active)
-          setNotice(
-            error instanceof Error ? error.message : "Queue unavailable.",
-          );
-      });
-    return () => {
-      active = false;
-    };
+        if (active) {
+          setNotice(error instanceof Error ? error.message : "Queue unavailable.");
+          setImports([]);
+          setQueueTotal(0);
+          setHasMore(false);
+          setAllSelected(null);
+        }
+      })
+      .finally(() => { if (active) setQueueLoading(false); });
+    return () => { active = false; };
     // Administrator key is stable for the mounted workspace.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [queueStatus, queuePage]);
+  }, [queueStatus, queuePage, queueQuery]);
   useEffect(() => {
     const value = query.trim();
     if (value.length < 2) {
@@ -232,7 +238,9 @@ export default function EntertainmentWorkspace({
       setNotice(
         `${action === "fetch-popular-all" ? "Popular movies and TV fetch" : "South Park match"} complete: ${data.queued ?? 0} pending title${data.queued === 1 ? "" : "s"} added (${data.received ?? 0} returned). Existing approvals and rejections were preserved.`,
       );
-      await loadImports("pending", 1);
+      await loadImports("pending", 1, "");
+      setQueueQuery("");
+      setQueueInput("");
       setQueueStatus("pending");
       setQueuePage(1);
     } catch (error) {
@@ -241,6 +249,72 @@ export default function EntertainmentWorkspace({
       setBusy(false);
     }
   }
+  async function searchTmdb(page = 1, query = tmdbQuery.trim(), kind = tmdbKind) {
+    if (query.length < 2) return;
+    setBusy(true);
+    setNotice("");
+    try {
+      const response = await fetch(`/api/media/admin/imports?action=search-tmdb&q=${encodeURIComponent(query)}&kind=${encodeURIComponent(kind)}&page=${page}`, { headers });
+      const data = await response.json() as { results?: SearchResult[]; error?: string; page?: number; totalPages?: number };
+      if (!response.ok || !data.results) throw new Error(data.error ?? "TMDB search failed.");
+      setTmdbResults(data.results);
+      setTmdbPage(data.page ?? page);
+      setTmdbPages(data.totalPages ?? 1);
+      setSearched({ query, kind });
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "TMDB search failed.");
+    } finally { setBusy(false); }
+  }
+
+  async function importTitle(item: SearchResult) {
+    setBusy(true);
+    setNotice("");
+    try {
+      const response = await fetch("/api/media/admin/imports", {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify({ action: "import-title", id: `tmdb:${item.kind}:${item.id}` }),
+      });
+      const data = await response.json() as { error?: string; status?: ImportRecord["status"] };
+      const status = data.status;
+      if (!response.ok || !status) throw new Error(data.error ?? "Import failed.");
+      setTmdbResults((results) => results.map((result) => result.id === item.id && result.kind === item.kind ? { ...result, importStatus: status } : result));
+      setNotice(`${item.title}: ${status === "pending" ? "added to approval queue" : status}.`);
+      await loadImports("pending", 1, "");
+      setQueueStatus("pending");
+      setQueuePage(1);
+      setQueueQuery("");
+      setQueueInput("");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Import failed.");
+    } finally { setBusy(false); }
+  }
+
+  async function approveAll() {
+    if (!allSelected || queueStatus !== "pending" || queueLoading) return;
+    if (!window.confirm(`Approve all ${allSelected} ${queueQuery ? "matching" : "pending"} titles across every page?`)) return;
+    setBusy(true);
+    setNotice("");
+    try {
+      const response = await fetch("/api/media/admin/imports", {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify({ action: "review-all", status: "approved", query: queueQuery, expectedCount: allSelected, reason: reviewReason }),
+      });
+      const data = await response.json() as { error?: string; changed?: number };
+      if (!response.ok) throw new Error(data.error ?? "Bulk approval failed.");
+      setNotice(`${data.changed ?? 0} titles approved.`);
+      setReviewReason("");
+      setTmdbResults([]);
+      setSearched(null);
+      await loadImports("pending", 1);
+      setQueuePage(1);
+    } catch (error) {
+      setAllSelected(null);
+      setNotice(error instanceof Error ? error.message : "Bulk approval failed.");
+    } finally { setBusy(false); }
+  }
+
   async function reviewImports(ids: string[], status: "approved" | "rejected") {
     if (!ids.length) return;
     if (
@@ -272,6 +346,7 @@ export default function EntertainmentWorkspace({
         `${data.changed ?? 0} title${data.changed === 1 ? "" : "s"} ${status}.`,
       );
       setReviewReason("");
+      setTmdbResults((results) => results.map((item) => ids.includes(`tmdb:${item.kind}:${item.id}`) ? { ...item, importStatus: status } : item));
       await loadImports(queueStatus, 1);
       setQueuePage(1);
     } catch (error) {
@@ -315,6 +390,42 @@ export default function EntertainmentWorkspace({
             Queue South Park (1997)
           </button>
         </div>
+        <div className="mt-4 border-t pt-4">
+          <h4 className="font-semibold">Search TMDB and import missing titles</h4>
+          <form className="mt-2 flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); void searchTmdb(); }}>
+            <input aria-label="Search all TMDB titles" value={tmdbQuery} onChange={(event) => setTmdbQuery(event.target.value)} placeholder="Movie or TV show title" maxLength={100} />
+            <select aria-label="TMDB media type" value={tmdbKind} onChange={(event) => setTmdbKind(event.target.value)}>
+              <option value="all">Movies and TV</option><option value="movie">Movies</option><option value="tv">TV shows</option>
+            </select>
+            <button type="submit" disabled={busy || tmdbQuery.trim().length < 2}>Search TMDB</button>
+          </form>
+          {searched && (
+            <div className="mt-3 space-y-2">
+              <p>Results for “{searched.query}” · Page {tmdbPage} of {tmdbPages}</p>
+              {tmdbResults.length === 0 && <p>No matching titles.</p>}
+              {tmdbResults.map((item) => (
+                <div key={`${item.kind}:${item.id}`} className="flex items-center gap-3 border-t py-2">
+                  {item.poster && <Image src={item.poster} alt="" width={42} height={63} unoptimized />}
+                  <div className="flex-1"><strong>{item.title}</strong><p className="text-sm">{item.released.slice(0, 4)} · {item.kind === "tv" ? "TV show" : "Movie"}</p></div>
+                  <button type="button" disabled={busy || item.importStatus !== null} onClick={() => void importTitle(item)}>
+                    {item.importStatus ? item.importStatus[0].toUpperCase() + item.importStatus.slice(1) : "Import"}
+                  </button>
+                </div>
+              ))}
+              <div className="flex gap-2">
+                <button type="button" disabled={busy || tmdbPage <= 1} onClick={() => void searchTmdb(tmdbPage - 1, searched.query, searched.kind)}>Previous results</button>
+                <button type="button" disabled={busy || tmdbPage >= tmdbPages} onClick={() => void searchTmdb(tmdbPage + 1, searched.query, searched.kind)}>Next results</button>
+              </div>
+            </div>
+          )}
+        </div>
+        <form className="mt-4 flex flex-wrap gap-2" onSubmit={(event) => {
+          event.preventDefault(); setQueueQuery(queueInput.trim()); setQueuePage(1); setSelectedImports([]); setAllSelected(null);
+        }}>
+          <input aria-label="Search imported titles" placeholder="Search imported titles" value={queueInput} maxLength={100} onChange={(event) => setQueueInput(event.target.value)} />
+          <button type="submit" disabled={busy || queueLoading}>Search queue</button>
+          <button type="button" disabled={busy || queueLoading} onClick={() => { setQueueInput(""); setQueueQuery(""); setQueuePage(1); setAllSelected(null); setSelectedImports([]); }}>Clear search</button>
+        </form>
         <div
           className="mt-4 flex flex-wrap items-center gap-2"
           role="tablist"
@@ -327,7 +438,7 @@ export default function EntertainmentWorkspace({
               role="tab"
               aria-selected={queueStatus === status}
               disabled={busy}
-              onClick={() => { setQueueStatus(status); setQueuePage(1); setSelectedImports([]); }}
+              onClick={() => { setQueueStatus(status); setQueuePage(1); setSelectedImports([]); setAllSelected(null); }}
             >
               {status[0].toUpperCase() + status.slice(1)}
             </button>
@@ -335,19 +446,23 @@ export default function EntertainmentWorkspace({
           {queueStatus === "pending" && (
             <button
               type="button"
-              disabled={busy || selectedImports.length === 0}
-              onClick={() => void reviewImports(selectedImports, "approved")}
+              disabled={busy || queueLoading || (allSelected === null && selectedImports.length === 0)}
+              onClick={() => allSelected !== null ? void approveAll() : void reviewImports(selectedImports, "approved")}
             >
-              Approve selected ({selectedImports.length})
+              Approve selected ({allSelected ?? selectedImports.length})
             </button>
           )}
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <button type="button" disabled={busy || queuePage === 1} onClick={() => setQueuePage((page) => page - 1)}>Previous</button>
-          <span>Page {queuePage}</span>
+          <span>Page {queuePage} · {queueTotal} matching titles</span>
           <button type="button" disabled={busy || !hasMore} onClick={() => setQueuePage((page) => page + 1)}>Next</button>
-          {queueStatus === "pending" && imports.length > 0 && (
-            <button type="button" disabled={busy} onClick={() => setSelectedImports(imports.map((item) => `tmdb:${item.kind}:${item.id}`))}>Select page</button>
+          {queueStatus === "pending" && queueTotal > 0 && (
+            <>
+              <button type="button" disabled={busy || queueLoading || allSelected !== null} onClick={() => setSelectedImports(imports.map((item) => `tmdb:${item.kind}:${item.id}`))}>Select page</button>
+              <button type="button" disabled={busy || queueLoading} onClick={() => { setAllSelected(queueTotal); setSelectedImports([]); }}>Select all ({queueTotal})</button>
+              <button type="button" disabled={busy || queueLoading || (allSelected === null && !selectedImports.length)} onClick={() => { setAllSelected(null); setSelectedImports([]); }}>Clear selection</button>
+            </>
           )}
         </div>
         <label className="mt-3 block text-sm">
@@ -372,8 +487,8 @@ export default function EntertainmentWorkspace({
                   <input
                     type="checkbox"
                     aria-label={`Select ${item.title}`}
-                    checked={selectedImports.includes(id)}
-                    disabled={busy}
+                    checked={allSelected !== null || selectedImports.includes(id)}
+                    disabled={busy || queueLoading || allSelected !== null}
                     onChange={(event) =>
                       setSelectedImports((current) =>
                         event.target.checked

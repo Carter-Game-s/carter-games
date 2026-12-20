@@ -29,7 +29,7 @@ function safePath(value: unknown) {
 export function normalizeTitle(value: unknown): TmdbTitle | null {
   if (!value || typeof value !== "object") return null;
   const row = value as TmdbRecord;
-  if (row.adult === true) return null;
+  if (row.adult === true || row.media_type === "person") return null;
   const id = Number(row.id);
   const kind = row.media_type === "tv" || row.name ? "tv" : "movie";
   const title = kind === "tv" ? row.name : row.title;
@@ -252,6 +252,14 @@ export async function discoverTitles(options: {
       options.kind === "movie" ? "primary_release_year" : "first_air_date_year"
     ] = String(year);
   return titles(`/discover/${options.kind}`, params);
+}
+
+export async function getImportCandidate(kind: "movie" | "tv", id: number) {
+  if (!Number.isSafeInteger(id) || id < 1) throw new Error("Invalid title ID");
+  const row = await tmdb<TmdbRecord>(`/${kind}/${id}`, { language: "en-US" });
+  const genreIds = Array.isArray(row.genres) ? row.genres.map((genre) => (genre as { id?: unknown })?.id) : [];
+  const candidate = normalizeTitle({ ...row, media_type: kind, genre_ids: genreIds });
+  return candidate?.kind === kind && candidate.id === id ? candidate : null;
 }
 
 export async function getTitleDetails(kind: "movie" | "tv", id: number) {
